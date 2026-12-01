@@ -21,3 +21,6 @@ BASIC_AUTH_PASSWORD = os.environ.get("BASIC_AUTH_PASSWORD", "")
 
 # Keep the raw incoming email in the database (useful for re-processing / debugging)
 STORE_RAW_MESSAGES = os.environ.get("STORE_RAW_MESSAGES", "true").lower() in ("1", "true", "yes")
+
+# Address this monitor receives reports at; pre-filled as rua= in the record generator.
+DMARC_RUA_ADDRESS = os.environ.get("DMARC_RUA_ADDRESS", "")

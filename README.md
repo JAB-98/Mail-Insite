@@ -46,6 +46,19 @@ To clear the sample data afterwards: `docker compose down -v` (deletes the datab
 Older reports sitting in a mailbox can be imported on the **Ingest log** page
 (upload `.eml`, `.zip`, `.gz` or `.xml` files).
 
+## DMARC record tools
+
+* **Check record** (`/tools/check`): looks up `_dmarc.<domain>` live, validates
+  every tag, flags weak settings (p=none, pct<100, sp=none), duplicate records,
+  missing SPF, policies inherited from a parent domain, and whether external
+  `rua`/`ruf` domains have published the `_report._dmarc` authorisation record.
+  Also at `GET /api/check/<domain>`. Each domain page links to it.
+* **Generate record** (`/tools/generate`): form with a live preview of the TXT
+  record and copy buttons. It explains each option and tells you about any
+  authorisation record you need. "Edit in generator" on the checker pre-fills
+  it with a domain's current record. Set `DMARC_RUA_ADDRESS` so `rua=` defaults
+  to this monitor's address.
+
 ## Configuration
 
 | Variable | Default | |
@@ -57,6 +70,8 @@ Older reports sitting in a mailbox can be imported on the **Ingest log** page
 | `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | (off) | Protect the dashboard |
 | `STORE_RAW_MESSAGES` | `true` | Keep each received email for download/re-processing |
 | `SMTP_MAX_MESSAGE_BYTES` | 25 MB | Largest accepted email |
+| `DMARC_RUA_ADDRESS` | (none) | Default `rua=` address in the generator |
+| `DNS_RESOLVERS` | (Docker's) | DNS servers the record checker uses |
 
 ## Data model
 
@@ -73,6 +88,7 @@ under customers at any time from the **Customers** page.
 * `GET /api/domains?range=30d`: totals per domain
 * `GET /api/domains/{domain}?range=90d`: totals, daily series, sources
 * `GET /api/customers?range=30d`: totals per customer
+* `GET /api/check/{domain}`: live DMARC record check
 
 `range` is one of `7d`, `30d`, `90d`, `365d`, `all`.
 

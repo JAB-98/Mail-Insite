@@ -13,6 +13,8 @@
     {% set p = request.url.path %}
     <a href="/" class="{{ 'on' if p == '/' or p.startswith('/domains') or p.startswith('/reports') }}">Domains</a>
     <a href="/customers" class="{{ 'on' if p.startswith('/customers') }}">Customers</a>
+    <a href="/tools/check" class="{{ 'on' if p == '/tools/check' }}">Check record</a>
+    <a href="/tools/generate" class="{{ 'on' if p == '/tools/generate' }}">Generate record</a>
     <a href="/ingest" class="{{ 'on' if p.startswith('/ingest') }}">Ingest log</a>
   </nav>
 </header>

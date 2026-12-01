@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Generate DMARC record · DMARC Monitor{% endblock %}
+{% macro sel(name, options, current, blank=None) -%}
+<select name="{{ name }}" id="f-{{ name }}">
+  {% if blank %}<option value="">{{ blank }}</option>{% endif %}
+  {% for val, label in options %}<option value="{{ val }}" {{ 'selected' if (current or '') == val }}>{{ label }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+{% set POL = [('none', 'none: monitor only'), ('quarantine', 'quarantine: send to spam'), ('reject', 'reject: block')] %}
+{% block content %}
+<div class="head"><div><h1>Generate a DMARC record</h1><div class="sub">Fill in the options and copy the DNS record. Defaults are left out to keep the record short.</div></div></div>
+<div class="grid2">
+  <form class="card gen" method="get" action="/tools/generate" id="gen">
+    <label>Domain<input type="text" name="domain" id="f-domain" value="{{ v.domain or '' }}" placeholder="example.com"></label>
+    <label>Policy (p) <small>{{ tag_help.p }}</small>{{ sel('p', POL, v.p) }}</label>
+    <label>Aggregate report addresses (rua) <small>Comma separated. Point this at this monitor's SMTP address to see the statistics here.</small>
+      <input type="text" name="rua" id="f-rua" value="{{ v.rua or '' }}" placeholder="dmarc@reports.example.com"></label>
+    <details {{ 'open' if v.sp or v.np or v.ruf or v.adkim == 's' or v.aspf == 's' or (v.pct and v.pct != '100') or v.fo or v.ri }}>
+      <summary>Advanced options</summary>
+      <label>Subdomain policy (sp) <small>{{ tag_help.sp }}</small>{{ sel('sp', POL, v.sp, 'Same as p') }}</label>
+      <label>Non-existent subdomain policy (np) <small>{{ tag_help.np }}</small>{{ sel('np', POL, v.np, 'Same as sp') }}</label>
+      <label>Percentage (pct) <small>{{ tag_help.pct }}</small><input type="number" min="0" max="100" name="pct" id="f-pct" value="{{ v.pct or '100' }}"></label>
+      <label>DKIM alignment (adkim){{ sel('adkim', [('r', 'relaxed'), ('s', 'strict')], v.adkim or 'r') }}</label>
+      <label>SPF alignment (aspf){{ sel('aspf', [('r', 'relaxed'), ('s', 'strict')], v.aspf or 'r') }}</label>
+      <label>Failure report addresses (ruf) <small>{{ tag_help.ruf }} Few providers send them.</small><input type="text" name="ruf" id="f-ruf" value="{{ v.ruf or '' }}"></label>
+      <label>Failure reporting options (fo){{ sel('fo', [('0', '0: all mechanisms fail (default)'), ('1', '1: any mechanism fails'), ('d', 'd: DKIM fails'), ('s', 's: SPF fails'), ('1:d:s', '1:d:s: all of the above')], v.fo or '0') }}</label>
+      <label>Report interval in seconds (ri)<input type="number" min="3600" step="3600" name="ri" id="f-ri" value="{{ v.ri or '86400' }}"></label>
+    </details>
+    <noscript><button class="primary">Update record</button></noscript>
+  </form>
+  <div>
+    <div class="card">
+      <h2>DNS record</h2>
+      <table class="kv"><tbody>
+        <tr><th>Type</th><td class="mono">TXT</td></tr>
+        <tr><th>Name</th><td class="mono"><span id="out-name">_dmarc{{ '.' + v.domain if v.domain }}</span> <button type="button" class="copy" data-copy="out-name">Copy</button></td></tr>
+        <tr><th>Value</th><td><pre class="record" id="out-record">{{ record }}</pre><button type="button" class="copy" data-copy="out-record">Copy</button></td></tr>
+      </tbody></table>
+      <p class="muted" style="margin-bottom:0">Some DNS providers want only <code>_dmarc</code> as the name and add the domain themselves.</p>
+    </div>
+    <div class="card" id="hints"><h2>Notes</h2><ul id="hint-list"></ul></div>
+    <div class="card">
+      <a id="check-link" href="/tools/check?domain={{ v.domain or '' }}">Check this domain's current record</a>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  const ORDER = ["p", "sp", "np", "pct", "rua", "ruf", "adkim", "aspf", "fo", "ri"];
+  const DEFAULTS = { adkim: "r", aspf: "r", pct: "100", fo: "0", ri: "86400" };
+  const form = document.getElementById("gen");
+  const val = (n) => { const el = document.getElementById("f-" + n); return el ? el.value.trim() : ""; };
+  const uris = (s) => s.split(/[,;]/).map((u) => u.trim()).filter(Boolean).map((u) => /^mailto:/i.test(u) ? u : "mailto:" + u);
+  const domOf = (u) => (u.match(/@([^!\s]+)/) || [])[1];
+  function update() {
+    const domain = val("domain").toLowerCase().replace(/^_dmarc\./, "").replace(/\.$/, "");
+    const parts = ["v=DMARC1"];
+    for (const t of ORDER) {
+      let v = val(t);
+      if (!v || DEFAULTS[t] === v) continue;
+      if (t === "rua" || t === "ruf") v = uris(v).join(",");
+      parts.push(t + "=" + v);
+    }
+    document.getElementById("out-record").textContent = parts.join("; ") + ";";
+    document.getElementById("out-name").textContent = "_dmarc" + (domain ? "." + domain : "");
+    document.getElementById("check-link").href = "/tools/check?domain=" + encodeURIComponent(domain);
+    const hints = [];
+    const p = val("p");
+    if (p === "none") hints.push("p=none only monitors. Once your legitimate senders pass, move to quarantine and then reject.");
+    if (p !== "none" && val("sp") === "none") hints.push("sp=none leaves subdomains unprotected.");
+    if (!val("rua")) hints.push("Without rua you will not get aggregate reports, so this dashboard will have no data for the domain.");
+    if (val("pct") && val("pct") !== "100") hints.push("pct below 100 applies the policy to only part of failing mail. Use it briefly while rolling out.");
+    if (val("adkim") === "s" || val("aspf") === "s") hints.push("Strict alignment fails mail signed or sent from subdomains. Relaxed is usually right.");
+    const ext = [...new Set(uris(val("rua") + "," + val("ruf")).map(domOf).filter(Boolean))]
+      .filter((d) => domain && d !== domain && !d.endsWith("." + domain) && !domain.endsWith("." + d));
+    // Each hint is a list of segments; odd segments render as <code>.
+    for (const d of ext) hints.push([`Reports go to another domain, so ${d} must authorise them with a TXT record named `, `${domain}._report._dmarc.${d}`, " with value ", "v=DMARC1;"]);
+    if (!hints.length) hints.push("Looks good.");
+    const list = document.getElementById("hint-list");
+    list.replaceChildren(...hints.map((h) => {
+      const li = document.createElement("li");
+      [].concat(h).forEach((seg, i) => {
+        const el = i % 2 ? document.createElement("code") : document.createElement("span");
+        el.textContent = seg;
+        li.appendChild(el);
+      });
+      return li;
+    }));
+  }
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+  form.addEventListener("submit", (e) => e.preventDefault());
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", () => {
+    navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => {
+      const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
+    });
+  }));
+  update();
+})();
+</script>
+{% endblock %}

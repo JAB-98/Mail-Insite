@@ -99,7 +99,7 @@ tbody tr:hover { background: var(--chip); }
 .tip b { display: block; margin-bottom: 2px; }
 .empty { color: var(--ink-2); padding: 24px; text-align: center; }
 form.inline { display: inline-flex; gap: 6px; align-items: center; }
-input[type=text], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+input[type=text], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); cursor: pointer; }
 button.primary { background: var(--accent); color: #fff; border-color: transparent; }
 button.link { background: none; border: 0; color: var(--bad-ink); padding: 0; }
@@ -108,5 +108,19 @@ code { font-family: var(--mono); font-size: 12px; background: var(--chip); paddi
 .group-h td { background: var(--chip); font-weight: 600; }
 details summary { cursor: pointer; color: var(--ink-2); }
 pre.err { white-space: pre-wrap; font-size: 12px; color: var(--bad-ink); margin: 4px 0 0; }
-header.top .brand, td.muted, .tbl-wrap td:first-child { white-space: nowrap; }
+header.top .brand, .tbl-wrap td:first-child { white-space: nowrap; }
 @media (max-width: 600px) { header.top nav a { padding: 6px 6px; } }
+pre.record { font-family: var(--mono); font-size: 13px; background: var(--chip); padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+form.gen label { display: block; margin-bottom: 14px; font-weight: 500; }
+form.gen label small { display: block; font-weight: 400; color: var(--ink-2); }
+form.gen input, form.gen select { display: block; width: 100%; margin-top: 4px; }
+form.gen details { margin-top: 4px; }
+form.gen details summary { margin-bottom: 12px; }
+table.kv th { width: 1%; }
+button.copy { font-size: 12px; padding: 2px 8px; }
+#hint-list { margin: 0; padding-left: 18px; }
+#hint-list li { margin-bottom: 6px; }
+.grid2 > * { min-width: 0; }
+header.top nav { overflow-x: auto; min-width: 0; flex: 1 1 auto; scrollbar-width: none; }
+header.top nav a { white-space: nowrap; }
+#hint-list code { overflow-wrap: anywhere; }

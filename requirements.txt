@@ -6,3 +6,4 @@ psycopg[binary]==3.2.3
 aiosmtpd==1.4.6
 defusedxml==0.7.1
 python-multipart==0.0.20
+dnspython==2.7.0

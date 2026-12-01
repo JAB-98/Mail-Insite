@@ -1,7 +1,7 @@
 # DMARC monitor stack:
 #   db    - PostgreSQL holding domains, reports and records
 #   smtp  - receive-only SMTP server that ingests aggregate (rua) reports
-#   web   - dashboard + JSON API on http://localhost:8080
+#   web   - dashboard, DMARC record checker/generator and JSON API on http://localhost:8080
 name: dmarc-monitor
 
 x-app-env: &app-env
@@ -49,6 +49,10 @@ services:
       SMTP_ACCEPT_DOMAINS: ${SMTP_ACCEPT_DOMAINS:-}
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
       BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
+      # Pre-fills rua= in the record generator, e.g. dmarc@reports.yourcompany.com
+      DMARC_RUA_ADDRESS: ${DMARC_RUA_ADDRESS:-}
+      # Optional DNS servers for the record checker (comma separated). Default: Docker's resolver.
+      DNS_RESOLVERS: ${DNS_RESOLVERS:-}
     ports:
       - "${WEB_PUBLISH_PORT:-8080}:8080"
     depends_on:

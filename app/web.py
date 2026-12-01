@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import config, stats
 from .charts import volume_chart
+from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
 from .db import SessionLocal, init_db
 from .ingest import get_or_create_domain, ingest_upload
 from .models import Customer, Domain, IncomingMessage, Report
@@ -251,7 +252,71 @@ def raw_message(mid: int, db: Session = Depends(get_db)):
     )
 
 
+# ------------------------------------------------------------------ record tools
+
+TAG_HELP = {
+    "v": "Version. Always DMARC1.",
+    "p": "Policy for the domain: none (monitor), quarantine (spam folder) or reject.",
+    "sp": "Policy for subdomains. Defaults to p.",
+    "np": "Policy for subdomains that do not exist (DMARCbis). Defaults to sp.",
+    "pct": "Percentage of failing mail the policy applies to. Default 100.",
+    "t": "Testing mode (DMARCbis): y means apply one step softer than the policy.",
+    "rua": "Where aggregate (daily summary) reports are sent.",
+    "ruf": "Where failure (per-message) reports are sent.",
+    "adkim": "DKIM alignment: r relaxed (subdomains match), s strict (exact match).",
+    "aspf": "SPF alignment: r relaxed, s strict.",
+    "fo": "When to send failure reports: 0 all fail, 1 any fail, d DKIM fail, s SPF fail.",
+    "rf": "Failure report format. afrf.",
+    "ri": "Requested aggregate report interval in seconds. Default 86400 (daily).",
+    "psd": "Public suffix domain flag (DMARCbis).",
+}
+
+
+@app.get("/tools/check", response_class=HTMLResponse)
+def check_page(request: Request, domain: str = "", db: Session = Depends(get_db)):
+    result = check_domain(domain) if domain.strip() else None
+    monitored = None
+    gen_link = None
+    if result:
+        monitored = db.scalar(select(Domain).where(Domain.name == result.domain))
+        q = {"domain": result.domain}
+        if result.parsed and not result.inherited:
+            q.update({k: v for k, v in result.parsed.tags.items() if k in TAG_ORDER and k != "v"})
+        from urllib.parse import urlencode
+        gen_link = "/tools/generate?" + urlencode(q)
+    return render(request, "check.html", domain=domain, result=result, monitored=monitored,
+                  gen_link=gen_link, tag_help=TAG_HELP)
+
+
+@app.get("/tools/generate", response_class=HTMLResponse)
+def generate_page(request: Request):
+    values = {k: v for k, v in request.query_params.items() if k in TAG_ORDER or k == "domain"}
+    if "rua" not in values and config.DMARC_RUA_ADDRESS:
+        values["rua"] = "mailto:" + config.DMARC_RUA_ADDRESS.removeprefix("mailto:")
+    values.setdefault("p", "none")
+    values["domain"] = normalise_domain(values.get("domain", ""))
+    return render(request, "generate.html", v=values, record=build_record(values), tag_help=TAG_HELP)
+
+
 # ------------------------------------------------------------------ JSON API
+
+@app.get("/api/check/{domain}")
+def api_check(domain: str):
+    r = check_domain(domain)
+    return {
+        "domain": r.domain,
+        "status": r.status,
+        "record_name": r.record_name,
+        "found_at": r.found_at,
+        "inherited": r.inherited,
+        "records": r.records,
+        "tags": r.parsed.tags if r.parsed else {},
+        "findings": [{"level": f.level, "message": f.message} for f in r.all_findings],
+        "external_authorisation": [{"domain": d, "authorised": ok} for d, ok in r.external],
+        "spf": r.spf,
+        "error": r.error,
+    }
+
 
 @app.get("/api/domains")
 def api_domains(request: Request, db: Session = Depends(get_db)):

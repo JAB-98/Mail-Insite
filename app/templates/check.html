@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Check DMARC record · DMARC Monitor{% endblock %}
+{% macro icon(level) -%}
+{% if level == 'error' %}<span class="pill bad">✕ error</span>{% elif level == 'warning' %}<span class="pill warn">! warning</span>{% elif level == 'ok' %}<span class="pill good">✓ ok</span>{% else %}<span class="pill">i info</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head"><div><h1>Check a DMARC record</h1><div class="sub">Looks up the live DNS record, validates it, and checks that external report addresses are authorised.</div></div></div>
+<div class="card">
+  <form class="inline" method="get" action="/tools/check" style="flex-wrap:wrap">
+    <input type="text" name="domain" value="{{ domain }}" placeholder="example.com" required autofocus style="min-width:260px">
+    <button class="primary">Check</button>
+  </form>
+</div>
+{% if result %}
+  {% if result.error %}
+  <div class="card"><span class="pill bad">✕ error</span> {{ result.error }}</div>
+  {% else %}
+  <div class="card">
+    <div class="head" style="margin-bottom:8px">
+      <div>
+        <h2 style="margin:0">{{ result.domain }}</h2>
+        <div class="sub">
+          {% if result.status == 'ok' %}<span class="pill good">✓ Valid record</span>
+          {% elif result.status == 'warning' %}<span class="pill warn">! Valid, with warnings</span>
+          {% elif result.status == 'missing' %}<span class="pill bad">✕ No DMARC record</span>
+          {% else %}<span class="pill bad">✕ Problems found</span>{% endif %}
+          {% if monitored %} · <a href="/domains/{{ monitored.name }}">View report statistics</a>{% endif %}
+        </div>
+      </div>
+      <a href="{{ gen_link }}"><button type="button">{{ 'Edit in generator' if result.parsed and not result.inherited else 'Create a record' }}</button></a>
+    </div>
+    {% for r in result.records %}
+    <div class="sub">TXT at <code>_dmarc.{{ result.found_at }}</code></div>
+    <pre class="record">{{ r }}</pre>
+    {% endfor %}
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>Findings</h2>
+      <table><tbody>
+      {% for f in result.all_findings %}
+        <tr><td style="width:1%;white-space:nowrap">{{ icon(f.level) }}</td><td style="overflow-wrap:anywhere">{{ f.message }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+    <div>
+      {% if result.parsed %}
+      <div class="card">
+        <h2>Tags</h2>
+        <table><tbody>
+        {% for k, v in result.parsed.tags.items() %}
+          <tr><td class="mono" style="white-space:nowrap">{{ k }}={{ v }}</td><td class="muted">{{ tag_help.get(k, 'Unknown tag') }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+      </div>
+      {% endif %}
+      <div class="card">
+        <h2>SPF</h2>
+        {% for s in result.spf %}<pre class="record">{{ s }}</pre>{% else %}<p class="muted" style="margin:0">No SPF record found on {{ result.domain }}.</p>{% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
