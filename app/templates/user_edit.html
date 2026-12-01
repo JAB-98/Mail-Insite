@@ -5,6 +5,7 @@
 {% block content %}
 <div class="head"><div><div class="sub"><a href="/users">Users</a></div><h1>{{ u.username }}</h1>
   <div class="sub">{{ 'Signs in with SSO' if u.source == 'saml' else 'Local account' }}{% if u.last_login_at %}, last signed in {{ u.last_login_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}</div></div></div>
+{% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
 <div class="grid2">
   <form class="card stack" method="post" action="/users/{{ u.id }}">
@@ -22,6 +23,9 @@
     <h2>Remove</h2>
     <p class="muted">Deleting a user removes their access. Reports and customers are not affected.</p>
     <form method="post" action="/users/{{ u.id }}/delete" onsubmit="return confirm('Delete {{ u.username|e }}?')"><button>Delete user</button></form>
+    <h2 style="margin-top:18px">Sessions</h2>
+    <p class="muted">Changing the role, access, password or turning the user off signs them out everywhere. You can also do it now:</p>
+    <form method="post" action="/users/{{ u.id }}/sign-out"><button>Sign {{ u.username }} out everywhere</button></form>
   </div>
 </div>
 {% endblock %}

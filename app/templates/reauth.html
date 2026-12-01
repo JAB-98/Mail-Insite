@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Confirm it's you · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="narrow card" style="max-width:420px;margin:40px auto">
+  <h1 style="margin-top:0">Confirm it's you</h1>
+  <p class="muted">Settings, users and integrations need a recent sign-in.</p>
+  {% if error %}<div class="alert bad" role="alert">{{ error }}</div>{% endif %}
+  {% if sso %}
+  <a class="button primary" href="/saml/login?force=1&next={{ next|urlencode }}">Continue with SSO</a>
+  {% else %}
+  <form class="stack" method="post" action="/reauth">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Password for {{ me.username }}<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary">Continue</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

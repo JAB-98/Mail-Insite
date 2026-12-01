@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from . import certs, dns_watch, notify
 from .models import Alert, DnsChange, Domain, IncomingMessage, Record, Report, TlsPolicy, TlsReport
@@ -70,7 +70,8 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
 
     if s.rule_on("ingest"):
         last = s.alerts_last_ingest_id or 0
-        rows = list(db.scalars(select(IncomingMessage).where(IncomingMessage.id > last).order_by(IncomingMessage.id)))
+        rows = list(db.scalars(select(IncomingMessage).options(defer(IncomingMessage.raw))
+                            .where(IncomingMessage.id > last).order_by(IncomingMessage.id)))
         for m in rows:
             if m.status == "error":
                 out.append(Candidate(f"ingest:{m.id}", "ingest", "warning",

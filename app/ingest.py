@@ -7,12 +7,33 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import config
 from .models import Domain, IncomingMessage, Record, Report, TlsFailure, TlsPolicy, TlsReport
 from .parser import Extracted, ParsedReport, parse_email, reports_from_email, reports_from_file
 from .tlsrpt_parser import ParsedTlsReport
 
 log = logging.getLogger("dmarc.ingest")
+
+
+def _keep_raw(db: Session) -> bool:
+    """Raw emails can hold personal information, so they are only kept when turned on (encrypted, for a few days)."""
+    from . import settings as app_settings
+
+    return bool(app_settings.load(db).store_raw_messages)
+
+
+def purge_raw(db: Session, older_than_days: int | None = None) -> int:
+    """Delete stored raw emails (all, or those older than the given days). Returns how many."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update
+
+    q = update(IncomingMessage).where(IncomingMessage.raw.is_not(None))
+    if older_than_days is not None:
+        q = q.where(IncomingMessage.received_at < datetime.now(timezone.utc) - timedelta(days=older_than_days))
+    n = db.execute(q.values(raw=None).execution_options(synchronize_session=False)).rowcount or 0
+    db.commit()
+    db.expire_all()
+    return n
 
 
 def get_or_create_domain(db: Session, name: str) -> Domain:
@@ -186,7 +207,7 @@ def ingest_email(
         mail_from=mail_from,
         rcpt_to=", ".join(rcpt_to or []),
         size=len(raw),
-        raw=raw if config.STORE_RAW_MESSAGES else None,
+        raw=raw if _keep_raw(db) else None,
     )
     db.add(incoming)
     db.flush()
@@ -205,7 +226,7 @@ def ingest_upload(db: Session, data: bytes, filename: str | None) -> IncomingMes
         source="upload",
         subject=filename,
         size=len(data),
-        raw=data if config.STORE_RAW_MESSAGES else None,
+        raw=data if _keep_raw(db) else None,
     )
     db.add(incoming)
     db.flush()

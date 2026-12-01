@@ -25,6 +25,7 @@ def _active_admins(db: Session, exclude: int | None = None) -> int:
 
 def _apply_form(db: Session, user: User, form, creating: bool) -> list[str]:
     errors = []
+    before = (user.role, user.active, user.all_customers, sorted(c.id for c in user.customers or []), user.password_hash)
     if creating:
         username = (form.get("username") or "").strip()
         if not USERNAME.match(username):
@@ -52,6 +53,9 @@ def _apply_form(db: Session, user: User, form, creating: bool) -> list[str]:
         errors.append("Set a password for the new local user.")
     if not user.all_customers and user.role == "admin":
         errors.append("Admins always see every customer. Choose editor or viewer for restricted users.")
+    after = (user.role, user.active, user.all_customers, sorted(c.id for c in user.customers or []), user.password_hash)
+    if not creating and before != after:
+        user.session_version = (user.session_version or 0) + 1  # signs the user out everywhere
     return errors
 
 
@@ -69,7 +73,8 @@ def user_edit_page(uid: int, request: Request, db: Session = Depends(get_db)):
     if user is None:
         raise HTTPException(404)
     customers = list(db.scalars(select(Customer).order_by(Customer.name)))
-    return render(request, "user_edit.html", u=user, customers=customers, roles=ROLES, errors=[])
+    return render(request, "user_edit.html", u=user, customers=customers, roles=ROLES, errors=[],
+                  msg=request.query_params.get("msg"))
 
 
 @router.post("/users")
@@ -94,6 +99,7 @@ async def update_user(uid: int, request: Request, db: Session = Depends(get_db))
         raise HTTPException(404)
     form = await request.form()
     me = access.current_user(request)
+    version = user.session_version
     errors = _apply_form(db, user, form, creating=False)
     if (user.role != "admin" or not user.active) and _active_admins(db, exclude=user.id) == 0:
         errors.append("At least one active admin must remain.")
@@ -104,8 +110,11 @@ async def update_user(uid: int, request: Request, db: Session = Depends(get_db))
         customers = list(db.scalars(select(Customer).order_by(Customer.name)))
         return render(request, "user_edit.html", u=db.get(User, uid), customers=customers, roles=ROLES,
                       errors=errors, status_code=400)
+    if me and me.id == user.id and user.session_version != version:
+        return _resign(request, db, user, f"/users?msg=Saved {user.username}. Your other sessions were signed out.")
     db.commit()
-    return RedirectResponse(f"/users?msg=Saved {user.username}", status_code=303)
+    msg = f"Saved {user.username}" + (". Their sessions were signed out." if user.session_version != version else "")
+    return RedirectResponse(f"/users?msg={msg}", status_code=303)
 
 
 @router.post("/users/{uid}/delete")
@@ -147,5 +156,37 @@ async def change_password(request: Request, db: Session = Depends(get_db)):
     if errors:
         return render(request, "account.html", me=me, errors=errors, msg=None, status_code=400)
     me.password_hash = auth.hash_password(new)
+    return _resign(request, db, me, "/account?msg=Password changed. Other sessions were signed out.")
+
+
+@router.post("/account/sessions")
+def sign_out_other_sessions(request: Request, db: Session = Depends(get_db)):
+    me = db.get(User, access.current_user(request).id)
+    return _resign(request, db, me, "/account?msg=Signed out of every other session.")
+
+
+def _resign(request: Request, db: Session, me: User, url: str):
+    """Revoke every session of `me`, then sign this browser back in."""
+    from .routes_admin import set_session_cookie
+
+    s = request.state.settings
+    sess = getattr(request.state, "session", None) or {}
+    me.session_version = (me.session_version or 0) + 1
     db.commit()
-    return RedirectResponse("/account?msg=Password changed.", status_code=303)
+    resp = RedirectResponse(url, status_code=303)
+    set_session_cookie(resp, request, auth.make_session(s.session_secret, me, sess.get("via", "local"), s.session_hours,
+                                                        expires=sess.get("exp"), auth_at=sess.get("auth")))
+    return resp
+
+
+@router.post("/users/{uid}/sign-out")
+def sign_out_user(uid: int, request: Request, db: Session = Depends(get_db)):
+    user = db.get(User, uid)
+    if user is None:
+        raise HTTPException(404)
+    me = access.current_user(request)
+    if me and me.id == user.id:
+        return _resign(request, db, user, f"/users/{uid}?msg=Signed out of every other session.")
+    user.session_version = (user.session_version or 0) + 1
+    db.commit()
+    return RedirectResponse(f"/users/{uid}?msg=Signed {user.username} out of every session.", status_code=303)

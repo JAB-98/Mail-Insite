@@ -4,14 +4,17 @@ Environment variables only provide the initial defaults on first start.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 import time
 from dataclasses import asdict, dataclass, fields, replace
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import secretbox
 from .models import Setting
 
 
@@ -31,9 +34,15 @@ class Settings:
     admin_user: str = "admin"
     admin_password_hash: str = ""
     session_secret: str = ""
-    api_token: str = ""
+    api_token: str = ""  # write-only: save() keeps just its SHA-256 in api_token_hash
+    api_token_hash: str = ""
+    api_token_created_at: str = ""
     public_url: str = ""  # e.g. https://dmarc.example.com (needed for SAML)
     local_login_enabled: bool = True
+    store_raw_messages: bool = False  # keep each received email (encrypted) for download/re-processing
+    raw_retention_days: int = 14  # ...for this many days (1-30)
+    session_hours: int = 12  # sign-in lasts this long (1-12)
+    reauth_minutes: int = 15  # Settings, Users and integrations need a sign-in this recent
     # SAML SSO
     saml_enabled: bool = False
     saml_button_label: str = "Sign in with SSO"
@@ -183,6 +192,11 @@ def env_defaults() -> Settings:
 
 
 _FIELD_NAMES = {f.name for f in fields(Settings)}
+# Stored encrypted with the key outside the database (app/secretbox.py)
+SECRET_FIELDS = ("session_secret", "saml_sp_key", "itglue_api_key", "cloudflare_api_token", "tunnel_token",
+                 "relay_password", "autotask_secret", "autotask_integration_code")
+# When each secret was last saved, for the rotation reminder in Settings
+SECRET_DATES_KEY = "secret_dates"
 _cache: tuple[float, Settings] | None = None
 CACHE_SECONDS = 5
 
@@ -194,7 +208,7 @@ def load(db: Session, use_cache: bool = True) -> Settings:
     rows = {r.key: r.value for r in db.scalars(select(Setting).where(Setting.key.in_(_FIELD_NAMES)))}
     s = env_defaults()
     for k, v in rows.items():
-        setattr(s, k, v)
+        setattr(s, k, secretbox.decrypt(v) if k in SECRET_FIELDS else v)
     if not s.session_secret:
         s.session_secret = secrets.token_urlsafe(32)
         save(db, session_secret=s.session_secret)
@@ -202,18 +216,54 @@ def load(db: Session, use_cache: bool = True) -> Settings:
     return s
 
 
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def save(db: Session, **values) -> None:
     global _cache
+    if "api_token" in values:  # never stored: keep only a hash
+        token = values.pop("api_token") or ""
+        values["api_token_hash"] = hash_token(token) if token else ""
+        values["api_token_created_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds") if token else ""
+    dates = None
     for k, v in values.items():
         if k not in _FIELD_NAMES:
             raise KeyError(k)
+        if k in SECRET_FIELDS and k != "session_secret":
+            if dates is None:
+                row = db.get(Setting, SECRET_DATES_KEY)
+                dates = dict(row.value or {}) if row is not None else {}
+            dates[k] = datetime.now(timezone.utc).isoformat(timespec="seconds") if v else ""
+        if k in SECRET_FIELDS:
+            v = secretbox.encrypt(v) if isinstance(v, str) else v
         row = db.get(Setting, k)
         if row is None:
             db.add(Setting(key=k, value=v))
         else:
             row.value = v
+    if dates is not None:
+        row = db.get(Setting, SECRET_DATES_KEY)
+        if row is None:
+            db.add(Setting(key=SECRET_DATES_KEY, value=dates))
+        else:
+            row.value = dates
     db.commit()
     _cache = None
+
+
+def secret_dates(db: Session) -> dict:
+    """{field: {"date": "YYYY-MM-DD", "days": age}} for secrets saved since 1.4."""
+    row = db.get(Setting, SECRET_DATES_KEY)
+    out = {}
+    now = datetime.now(timezone.utc)
+    for k, v in (dict(row.value or {}) if row is not None else {}).items():
+        try:
+            d = datetime.fromisoformat(v)
+        except (TypeError, ValueError):
+            continue
+        out[k] = {"date": v[:10], "days": (now - d).days}
+    return out
 
 
 def invalidate() -> None:
@@ -237,9 +287,7 @@ def set_blob(db: Session, key: str, data: bytes | None) -> None:
 
 def as_public_dict(s: Settings) -> dict:
     d = asdict(s)
-    for secret in ("admin_password_hash", "session_secret", "api_token", "le_last_output", "saml_sp_key",
-                   "itglue_api_key", "cloudflare_api_token", "tunnel_token", "relay_password", "autotask_secret",
-                   "autotask_integration_code"):
+    for secret in ("admin_password_hash", "api_token", "api_token_hash", "le_last_output", *SECRET_FIELDS):
         d.pop(secret, None)
     return d
 

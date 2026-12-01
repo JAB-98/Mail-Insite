@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run by mail-insite-update.service (as root) when the web app asks for an update by
-# creating $DATA_DIR/update-request. Fetches the latest code, then runs the installer
-# from it with --update. Progress goes to $DATA_DIR/update.log and update-status.
+# creating $DATA_DIR/update-request. Runs the installed installer with --update, which
+# downloads the latest signed release, checks its signature and SHA-256 against the
+# installed signing keys, and only then installs it. Progress goes to $DATA_DIR/update.log
+# and update-status.
 set -uo pipefail
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
 
@@ -23,8 +25,6 @@ status() {
 status running
 (
   echo "Update started $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
-  git -C "$APP_DIR/src" fetch -q --depth 1 origin main && git -C "$APP_DIR/src" checkout -q -f FETCH_HEAD || exit 1
-  echo "Fetched $(git -C "$APP_DIR/src" rev-parse --short HEAD) ($(cat "$APP_DIR/src/VERSION"))"
   INSTALLER=$(mktemp)
   cp "$APP_DIR/src/deploy/lxc/install.sh" "$INSTALLER"
   bash "$INSTALLER" --update

@@ -22,8 +22,7 @@ SMTPS_PUBLIC_PORT = int(os.environ.get("SMTPS_PUBLIC_PORT", "465"))
 # Safety limit for decompressed report size (zip/gzip bombs)
 MAX_REPORT_BYTES = int(os.environ.get("MAX_REPORT_BYTES", str(100 * 1024 * 1024)))
 
-# Keep the raw incoming email in the database (useful for re-processing / debugging)
-STORE_RAW_MESSAGES = os.environ.get("STORE_RAW_MESSAGES", "true").lower() in ("1", "true", "yes")
+# Keeping the raw incoming email is a setting now (Settings, Privacy; off by default).
 
 # Build information, baked in by `docker build --build-arg ...` (see Dockerfile)
 def _version() -> str:

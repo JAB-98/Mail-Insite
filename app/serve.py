@@ -28,8 +28,11 @@ def main() -> None:
     acme = int(os.environ.get("ACME_HTTP_PORT", "0") or 0)
     if acme and acme not in ports:
         ports.append(acme)
-    config = uvicorn.Config("app.web:app", proxy_headers=True,
-                            forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "*"))
+    from .proxies import allow_string
+
+    # forwarded headers only from the reverse proxies in TRUSTED_PROXIES (default: this host)
+    config = uvicorn.Config("app.web:app", proxy_headers=True, forwarded_allow_ips=allow_string(),
+                            server_header=False)
     uvicorn.Server(config).run(sockets=[_bind(host, p) for p in ports])
 
 

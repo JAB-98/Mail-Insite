@@ -92,13 +92,25 @@ def test_switches_from_the_web(client, db):
 
 # ================================================================== updates
 
-def github(version="9.9.0", sha="abc1234def"):
+def github(version="9.9.0", signed=True, status=200):
+    assets = [{"name": f"mail-insite-{version}.tar.gz"}]
+    if signed:
+        assets += [{"name": "SHA256SUMS"}, {"name": "SHA256SUMS.sig"}]
+
     def handler(req: httpx.Request):
-        if req.url.host == "raw.githubusercontent.com":
-            return httpx.Response(200, text=version + "\n")
-        return httpx.Response(200, json={"sha": sha, "commit": {"message": "Add things\n\nmore",
-                                                               "committer": {"date": "2026-12-01T10:00:00Z"}}})
+        assert req.url.scheme == "https" and req.url.path.endswith("/releases/latest")
+        if status != 200:
+            return httpx.Response(status)
+        return httpx.Response(200, json={"tag_name": f"v{version}", "name": "Add things",
+                                         "published_at": "2026-12-01T10:00:00Z", "assets": assets})
     return httpx.MockTransport(handler)
+
+
+def trust(monkeypatch, tmp_path, content='releases@mail-insite namespaces="mail-insite-release" ssh-ed25519 AAAAC3Nz\n'):
+    f = tmp_path / "allowed_signers"
+    f.write_text(content)
+    monkeypatch.setattr(updates, "TRUST_FILE", f)
+    return f
 
 
 def test_update_check_and_docker_notice(client, db, monkeypatch):
@@ -117,6 +129,7 @@ def test_update_check_and_docker_notice(client, db, monkeypatch):
 
 def test_update_now_on_lxc(client, db, monkeypatch, tmp_path):
     monkeypatch.setenv("INSTALL_METHOD", "lxc")
+    trust(monkeypatch, tmp_path)
     for name in ("REQUEST_FILE", "STATUS_FILE", "LOG_FILE"):
         monkeypatch.setattr(updates, name, tmp_path / getattr(updates, name).name)
     assert "Update now" in client.get("/settings").text
@@ -143,6 +156,7 @@ def test_automatic_update_only_for_new_versions(db, monkeypatch, tmp_path):
     from app import config, jobs
 
     monkeypatch.setenv("INSTALL_METHOD", "lxc")
+    trust(monkeypatch, tmp_path)
     monkeypatch.setattr(updates, "REQUEST_FILE", tmp_path / "update-request")
     monkeypatch.setattr(updates, "STATUS_FILE", tmp_path / "update-status")
     monkeypatch.setattr(config, "APP_VERSION", "1.2.0")
@@ -154,3 +168,28 @@ def test_automatic_update_only_for_new_versions(db, monkeypatch, tmp_path):
     monkeypatch.setattr(updates, "HTTP_TRANSPORT", github("1.3.0"))
     jobs.check_updates(db, app_settings.load(db, use_cache=False))
     assert json.loads(updates.REQUEST_FILE.read_text())["by"] == "automatic"
+
+
+def test_unsigned_or_missing_release_is_not_installable(db, monkeypatch, tmp_path):
+    monkeypatch.setattr(updates, "HTTP_TRANSPORT", github("2.0.0", signed=False))
+    latest = updates.fetch_latest()
+    assert latest.version == "2.0.0" and "not signed" in latest.error
+    monkeypatch.setattr(updates, "HTTP_TRANSPORT", github(status=404))
+    assert "No release" in updates.fetch_latest().error
+
+
+def test_web_update_needs_a_signing_key(monkeypatch, tmp_path):
+    import pytest
+
+    monkeypatch.setenv("INSTALL_METHOD", "lxc")
+    monkeypatch.setattr(updates, "REQUEST_FILE", tmp_path / "update-request")
+    monkeypatch.setattr(updates, "STATUS_FILE", tmp_path / "update-status")
+    monkeypatch.setattr(updates, "TRUST_FILE", tmp_path / "missing")
+    assert not updates.can_update_here()
+    trust(monkeypatch, tmp_path, "# comments only\n\n")
+    assert not updates.can_update_here()
+    with pytest.raises(RuntimeError, match="signing key"):
+        updates.request_update("admin")
+    assert not updates.REQUEST_FILE.exists()
+    trust(monkeypatch, tmp_path)
+    assert updates.can_update_here()

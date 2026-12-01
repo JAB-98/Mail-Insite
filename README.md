@@ -201,7 +201,9 @@ cover the infrastructure:
 | `ACME_HTTP_PORT` | `80` | Let's Encrypt HTTP-01 challenge |
 | `TUNNEL_TOKEN` | | Cloudflare Tunnel token (with `--profile cloudflare`) |
 | `DNS_RESOLVERS` | Docker's | DNS servers for the checkers, e.g. `1.1.1.1,8.8.8.8` |
-| `STORE_RAW_MESSAGES` | `true` | Keep each email for download/re-processing |
+| `TRUSTED_PROXIES` | `127.0.0.1,::1` | Reverse proxies whose `X-Forwarded-*` headers are believed (IPs, CIDRs, or `cloudflare`) |
+| `MAIL_INSITE_SECRET_KEY` | | Encryption key(s) for stored credentials, e.g. injected from Azure Key Vault |
+| `MAIL_INSITE_SECRET_KEY_FILE` | `/data/secret.key` | Key file used when the variable above is empty |
 | `APP_VERSION`, `BUILD_COMMIT`, `BUILD_DATE`, `SOURCE_URL` | | Build info (set by `make up`) |
 
 Optional first-start defaults, used only before the wizard runs: `MAIL_DOMAIN`,
@@ -231,6 +233,50 @@ they then see only those customers' domains, reports and API data.
 
 Sign-in starts from this app (SP-initiated); responses must be signed and match
 a request this app sent within the last 10 minutes.
+
+## Security
+
+**Sessions.** Sign-ins last at most 12 hours (Settings, Access: 1 to 12, default 12) and the
+cookie is dropped when the browser closes. Cookies are `HttpOnly`, `SameSite=Lax` and `Secure`
+over HTTPS. Settings, Users and changes to integrations ask for the password again when the
+last sign-in is older than 15 minutes (configurable); SSO users are sent back to the identity
+provider with ForceAuthn, so Conditional Access applies again. A SAML session also ends when
+the IdP's `SessionNotOnOrAfter` says so.
+
+**Revocation.** Each user has a session version stored on the server. Changing a password,
+role, customer access, or disabling the account signs out every session of that user.
+*Account, Sign out other sessions* and *Users, Sign out everywhere* do the same on demand.
+
+**Stored credentials.** Cloudflare, IT Glue, Autotask, tunnel and relay credentials, the SAML
+key and the session secret are encrypted (Fernet) in the database. The key is not in the
+database: it comes from `MAIL_INSITE_SECRET_KEY` (best: inject it from Azure Key Vault,
+Docker/Kubernetes secrets or systemd credentials) or from the key file
+(`/data/secret.key` in Docker, `/etc/mail-insite/secret.key` on LXC), created on first
+start. **Back up the key separately from the database**: without it the saved credentials
+can't be read. Secrets are never sent back to the browser or the API; Settings shows when each
+was saved and suggests rotating after 180 days. Use narrowly scoped tokens (Cloudflare: Zone
+DNS Edit on the customer's zones only; IT Glue: a read-only key). Rotate the encryption key:
+
+```bash
+python -m app.secretbox new-key            # prints a new key
+# put "NEW,OLD" in the key file (or the variable), restart, then:
+python -m app.secretbox rotate             # re-encrypts everything with NEW; remove OLD afterwards
+```
+
+The API token is stored only as a hash and shown once when created.
+
+**Raw email.** Incoming report emails are not kept by default: only the parsed report
+data is stored. Settings, Privacy can keep raw messages for troubleshooting, for 1 to 30
+days (default 14), encrypted with the same key and downloadable by admins only. Expired
+messages are deleted daily, turning the option off deletes them all, and *Delete stored
+emails now* purges on demand.
+
+**Reverse proxies.** `X-Forwarded-For` and `X-Forwarded-Proto` are only believed from
+`TRUSTED_PROXIES` (default: this host, which covers the bundled Cloudflare Tunnel and a
+local nginx). Behind Cloudflare's proxy without a tunnel, set `TRUSTED_PROXIES=cloudflare`;
+behind a load balancer, add its address.
+
+**Updates** are signed; see below.
 
 ## IT Glue
 
@@ -276,17 +322,22 @@ using the Cloudflare token, so `ACME_HTTP_PORT` can be removed.
 Settings, Updates shows the running version and checks GitHub (daily, or with
 *Check for updates*).
 
-**Proxmox/LXC install.** *Update now* updates in place and shows the log while
-it runs. The web app only drops a request file in `/var/lib/mail-insite`; the
-root `mail-insite-update.path` unit picks it up and runs
-`deploy/lxc/update-runner.sh`, which fetches the latest code and runs the
-installer with `--update`. Settings and data are kept. Turn on *Install new
-versions automatically* to do this when a new version number is released.
-Installs from before 1.3.0 get the update units the next time they are updated
-from the command line:
+**Proxmox/LXC install.** *Update now* installs the latest **signed release** in
+place and shows the log while it runs. The web app only drops a request file in
+`/var/lib/mail-insite`; the root `mail-insite-update.path` unit picks it up and runs
+`deploy/lxc/update-runner.sh`, which runs the installer with `--update`. The installer
+downloads the release over HTTPS, checks its SSH signature against
+`/opt/mail-insite/trust/allowed_signers` and the tarball's SHA-256 from the signed
+checksum list, and installs nothing if either check fails. Settings and data are kept.
+Turn on *Install new versions automatically* to do this when a new version is released.
+Web updates are off until the repository has a release signing key (see
+[deploy/keys/README.md](deploy/keys/README.md)).
+
+Installs from before 1.4.0 have no signing key yet, so move them to 1.4 once from the
+command line (this also installs the key and the update units):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/lxc/install.sh | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/lxc/install.sh | bash -s -- --update --unsigned
 ```
 
 **Docker.** Run `docker compose pull && docker compose up -d` on the Docker host.
@@ -336,8 +387,8 @@ Tables are created on start; new columns are added automatically on upgrade.
 
 ## API
 
-All endpoints need a login session or `Authorization: Bearer <token>` (token on
-the Settings page).
+All endpoints need a login session or `Authorization: Bearer <token>` (create the
+token in Settings, API; it is shown once and only its hash is stored).
 
 * `GET /api/domains?range=30d`: DMARC and TLS totals per domain
 * `GET /api/domains/{domain}?range=90d`: totals, daily series, sources, TLS failures
@@ -361,8 +412,15 @@ info, and a smoke test of the full stack.
 
 ## Releasing
 
-Bump `VERSION`, add a `CHANGELOG.md` entry, tag `vX.Y.Z`. `make up` bakes the
-version, commit and date into the image.
+Bump `VERSION`, add a `CHANGELOG.md` entry, commit and push, then build and sign the
+release on the computer that holds the signing key:
+
+```bash
+scripts/sign-release.sh v1.4.0 --publish   # tarball + SHA256SUMS + SHA256SUMS.sig, tag, GitHub release
+```
+
+LXC installs only update to releases signed this way. `make up` bakes the version,
+commit and date into the Docker image. Key setup and rotation: [deploy/keys/README.md](deploy/keys/README.md).
 
 ## Licence
 

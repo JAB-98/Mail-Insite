@@ -31,10 +31,15 @@ x-app: &app
 
 x-app-env: &app-env
   DATABASE_URL: postgresql+psycopg://dmarc:${POSTGRES_PASSWORD:-dmarc}@db:5432/dmarc
-  STORE_RAW_MESSAGES: ${STORE_RAW_MESSAGES:-true}
   DNS_RESOLVERS: ${DNS_RESOLVERS:-}
   SMTP_PUBLIC_PORT: ${SMTP_PUBLISH_PORT:-25}
   SMTPS_PUBLIC_PORT: ${SMTPS_PUBLISH_PORT:-465}
+  # Reverse proxies allowed to set X-Forwarded-For/-Proto (IPs or CIDR; "cloudflare" = Cloudflare's ranges).
+  # With --profile cloudflare, add the Docker network, e.g. 127.0.0.1,::1,172.16.0.0/12
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1}
+  # Encryption key for saved secrets; default /data/secret.key (created on first start).
+  # Better: a Docker secret, e.g. MAIL_INSITE_SECRET_KEY_FILE=/run/secrets/mail_insite_key
+  MAIL_INSITE_SECRET_KEY_FILE: ${MAIL_INSITE_SECRET_KEY_FILE:-/data/secret.key}
 
 services:
   db:

@@ -18,7 +18,7 @@
           {% if m.error %}<details><summary>{{ 'Errors' if m.status == 'error' else 'Warnings' }}</summary><pre class="err">{{ m.error }}</pre></details>{% endif %}</td>
         <td>{% set cls = {'ok':'good','duplicate':'','no_report':'warn','error':'bad','ignored':''}[m.status] if m.status in ['ok','duplicate','no_report','error','ignored'] else '' %}<span class="pill {{ cls }}">{{ m.status.replace('_', ' ') }}</span></td>
         <td class="r">{{ m.reports_new }} / {{ m.reports_found }}</td>
-        <td>{% if m.raw is not none %}<a href="/ingest/{{ m.id }}/raw">Raw</a>{% endif %}</td>
+        <td>{% if m.id in raw_ids and me and me.has_role('admin') %}<a href="/ingest/{{ m.id }}/raw">Raw</a>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>

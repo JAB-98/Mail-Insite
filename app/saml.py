@@ -105,12 +105,13 @@ def role_for_groups(s: app_settings.Settings, groups: list[str]) -> str | None:
 
 
 @router.get("/saml/login")
-def saml_login(request: Request, next: str = "/"):
+def saml_login(request: Request, next: str = "/", force: str = ""):
     s = request.state.settings
     if not s.saml_enabled:
         return RedirectResponse("/login?error=SSO is not enabled.", status_code=303)
     auth = _auth(s, request)
-    url = auth.login(return_to=_safe_next(next))
+    # force=1: re-authentication for sensitive pages; the IdP must ask again (and re-run Conditional Access)
+    url = auth.login(return_to=_safe_next(next), force_authn=force == "1")
     resp = RedirectResponse(url, status_code=303)
     resp.set_cookie(REQ_COOKIE, _signer(s).dumps(auth.get_last_request_id()), max_age=600, httponly=True,
                     samesite="none" if request.url.scheme == "https" else "lax", secure=request.url.scheme == "https")
@@ -165,7 +166,9 @@ async def saml_acs(request: Request, db: Session = Depends(get_db)):
     user.display_name = first(s.saml_attr_name) or user.display_name
     user.last_login_at = utcnow()
     db.commit()
-    resp = _login_response(_safe_next(form.get("RelayState", "/")), s, user, request, via="saml")
+    # The session never outlives the IdP's own (SessionNotOnOrAfter), and is never longer than session_hours.
+    resp = _login_response(_safe_next(form.get("RelayState", "/")), s, user, request, via="saml",
+                           expires=auth.get_session_expiration())
     resp.delete_cookie(REQ_COOKIE)
     return resp
 

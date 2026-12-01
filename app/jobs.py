@@ -100,6 +100,17 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 log.exception("Sender look-ups failed")
                 alerts.record_job_error("Sender look-ups", f"{exc.__class__.__name__}: {exc}")
             try:
+                from .ingest import purge_raw
+
+                s = app_settings.load(db, use_cache=False)
+                n = purge_raw(db, max(1, min(30, s.raw_retention_days or 14)))
+                if n:
+                    log.info("Deleted %s raw emails past the retention period", n)
+            except Exception as exc:
+                db.rollback()
+                log.exception("Raw email purge failed")
+                alerts.record_job_error("Raw email purge", f"{exc.__class__.__name__}: {exc}")
+            try:
                 check_updates(db, app_settings.load(db, use_cache=False))
             except Exception:
                 db.rollback()

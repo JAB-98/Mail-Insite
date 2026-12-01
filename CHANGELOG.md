@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0 (2026-12-01)
+
+Security hardening. **Everyone is signed out once by the upgrade.** The existing API token keeps working; from now on only its hash is stored.
+
+* Sessions last at most 12 hours (configurable 1 to 12) and end when the browser closes. Cookies are HttpOnly, SameSite=Lax and Secure over HTTPS.
+* Re-authentication for Settings, Users and integration changes after 15 minutes (configurable); SSO users go back to the IdP with ForceAuthn. SAML sessions also end at the IdP's SessionNotOnOrAfter.
+* Server-side session revocation: password, role, access or account changes sign the user out everywhere; new "Sign out other sessions" and "Sign out everywhere" buttons.
+* Stored credentials (Cloudflare, IT Glue, Autotask, tunnel, relay, SAML key, session secret) are encrypted with a key kept outside the database (`MAIL_INSITE_SECRET_KEY` or a key file), with a rotation command. Existing values are encrypted on first start. Settings shows when each secret was saved.
+* The API token is stored only as a hash and shown once.
+* Raw report emails are no longer stored by default. When turned on (Settings, Privacy) they are encrypted, kept 1 to 30 days, admin-only, and can be purged at any time. `STORE_RAW_MESSAGES` is gone.
+* Forwarded headers are only trusted from `TRUSTED_PROXIES` (default this host; `cloudflare` adds Cloudflare's ranges).
+* Updates on the LXC install only install signed releases: SSH signature over SHA256SUMS plus the tarball's SHA-256, checked before anything is installed. New `scripts/sign-release.sh` and `deploy/keys/README.md`. Existing LXC installs move to 1.4 once with `install.sh --update --unsigned`.
+* Fix: purging raw emails with a retention period could fail on SQLite.
+
 ## 1.3.0 (2026-12-01)
 
 * DMARC and TLS-RPT monitoring can be switched off per customer and per domain (a domain follows its customer unless set). Switched-off reports are not stored ("ignored" in the ingest log), and the domain is left out of the DNS guide, Cloudflare publishing, DNS problem checks and alerts.

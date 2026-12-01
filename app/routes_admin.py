@@ -54,11 +54,53 @@ def _settings(request: Request) -> app_settings.Settings:
     return request.state.settings
 
 
-def _login_response(url: str, s: app_settings.Settings, user: User, request: Request, via: str = "local") -> RedirectResponse:
+def _login_response(url: str, s: app_settings.Settings, user: User, request: Request, via: str = "local",
+                    expires: float | None = None) -> RedirectResponse:
     resp = RedirectResponse(url, status_code=303)
-    resp.set_cookie(auth.COOKIE, auth.make_session(s.session_secret, user.id, via), max_age=auth.MAX_AGE,
-                    httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    set_session_cookie(resp, request, auth.make_session(s.session_secret, user, via, s.session_hours, expires))
     return resp
+
+
+def set_session_cookie(resp, request: Request, value: str) -> None:
+    """HttpOnly, SameSite=Lax (links from alert emails still work), Secure over HTTPS.
+    No max-age: the cookie is dropped when the browser closes, and the signed expiry inside it
+    ends the session after the configured hours either way."""
+    resp.set_cookie(auth.COOKIE, value, httponly=True, samesite="lax", secure=request.url.scheme == "https", path="/")
+
+
+# ------------------------------------------------------------------ re-authentication
+
+@router.get("/reauth", response_class=HTMLResponse)
+def reauth_page(request: Request, next: str = "/settings", error: str = ""):
+    me = access.current_user(request)
+    if me is None:
+        return RedirectResponse("/login?next=" + quote(_safe_path(next), safe=""), status_code=303)
+    via = (getattr(request.state, "session", None) or {}).get("via", "local")
+    return render(request, "reauth.html", next=_safe_path(next), error=error or None, sso=(via == "saml" or not me.password_hash))
+
+
+@router.post("/reauth")
+def reauth(request: Request, password: str = Form(""), next: str = Form("/settings"), db: Session = Depends(get_db)):
+    s = _settings(request)
+    me = access.current_user(request)
+    sess = getattr(request.state, "session", None)
+    if me is None or sess is None:
+        return RedirectResponse("/login", status_code=303)
+    if _throttled(request):
+        return render(request, "reauth.html", next=_safe_path(next), sso=False, status_code=429,
+                      error="Too many failed attempts. Try again in 15 minutes.")
+    user = db.get(User, me.id)
+    if not (user and user.password_hash and auth.verify_password(password, user.password_hash)):
+        _record_failure(request)
+        return render(request, "reauth.html", next=_safe_path(next), sso=False, status_code=401, error="Wrong password.")
+    resp = RedirectResponse(_safe_path(next), status_code=303)
+    set_session_cookie(resp, request, auth.make_session(s.session_secret, user, sess.get("via", "local"), s.session_hours,
+                                                        expires=float(sess["exp"])))
+    return resp
+
+
+def _safe_path(p: str) -> str:
+    return p if p.startswith("/") and not p.startswith("//") and "\\" not in p else "/"
 
 
 def migrate_legacy_admin(db: Session) -> None:
@@ -328,6 +370,7 @@ def _update_info(s) -> dict:
     from . import updates
 
     return {"method": updates.install_method(), "available": updates.available(s), "can_update": updates.can_update_here(),
+            "signed": updates.signing_key_installed(),
             "status": updates.status() if updates.can_update_here() else {"state": "idle", "log": ""},
             "version": config.APP_VERSION, "commit": config.BUILD_COMMIT, "repo": updates.repo()}
 
@@ -367,7 +410,6 @@ def setup_account(request: Request, code: str = Form(""), username: str = Form("
     user.password_hash, user.role, user.active, user.source, user.all_customers = (
         auth.hash_password(password), "admin", True, "local", True)
     db.commit()
-    app_settings.save(db, api_token=s.api_token or secrets.token_urlsafe(24))
     s = app_settings.load(db, use_cache=False)
     return _login_response("/setup?step=brand", s, user, request)
 
@@ -424,7 +466,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     request.state.settings = s
     return render(request, "settings.html", cert=certs.cert_info(), msg=request.query_params.get("msg"),
                   errors=[], section=request.query_params.get("section", ""), tunnel=_tunnel_status(),
-                  upd=_update_info(s))
+                  upd=_update_info(s), secret_dates=app_settings.secret_dates(db))
 
 
 @router.post("/settings/{section}")
@@ -446,7 +488,9 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         url = (form.get("public_url") or "").strip().rstrip("/")
         if url and not re.match(r"^https?://[^/\s]+(/[^\s]*)?$", url):
             errors.append("Public URL must look like https://dmarc.example.com")
-        values = {"public_url": url, "local_login_enabled": form.get("local_login_enabled") == "on"}
+        values = {"public_url": url, "local_login_enabled": form.get("local_login_enabled") == "on",
+                  "session_hours": _int(form, "session_hours", 12, 1, 12, "Session length", errors),
+                  "reauth_minutes": _int(form, "reauth_minutes", 15, 5, 120, "Re-authentication window", errors)}
         if not values["local_login_enabled"] and not s.saml_enabled:
             errors.append("Turn on SAML SSO before turning off local sign-in, or nobody can sign in.")
     elif section == "saml":
@@ -473,6 +517,15 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
     elif section == "autotask":
         values, errors = _clean_autotask(form)
         msg = "Autotask settings saved."
+    elif section == "privacy":
+        values = {"store_raw_messages": form.get("store_raw_messages") == "on",
+                  "raw_retention_days": _int(form, "raw_retention_days", 14, 1, 30, "Keep raw emails for", errors)}
+        msg = "Privacy settings saved."
+        if not values["store_raw_messages"] and not errors:
+            from .ingest import purge_raw
+
+            n = purge_raw(db)
+            msg += f" {n} stored raw emails deleted." if n else ""
     elif section == "updates":
         values, errors = {"update_auto": form.get("update_auto") == "on"}, []
         msg = "Update settings saved."
@@ -480,13 +533,23 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         values, errors = _clean_tunnel(form, s)
         msg = "Tunnel settings saved. The connector starts or stops within a few seconds."
     elif section == "api-token":
-        values = {"api_token": secrets.token_urlsafe(24)}
-        msg = "New API token created. The old one no longer works."
+        if form.get("revoke") == "1":
+            app_settings.save(db, api_token="")
+            return RedirectResponse("/settings?msg=API token revoked.&section=api#api", status_code=303)
+        token = secrets.token_urlsafe(32)
+        app_settings.save(db, api_token=token)
+        s = app_settings.load(db, use_cache=False)
+        request.state.settings = s
+        # shown once, in this response only; only its hash is stored
+        return render(request, "settings.html", cert=certs.cert_info(), errors=[], section="api", tunnel=_tunnel_status(),
+                      upd=_update_info(s), new_token=token, secret_dates=app_settings.secret_dates(db),
+                      msg="New API token created. Copy it now: it won't be shown again. The old one no longer works.")
     else:
         raise HTTPException(404)
     if errors:
         return render(request, "settings.html", cert=certs.cert_info(), msg=None, errors=errors,
-                      section=section, tunnel=_tunnel_status(), upd=_update_info(s), status_code=400)
+                      section=section, tunnel=_tunnel_status(), upd=_update_info(s),
+                      secret_dates=app_settings.secret_dates(db), status_code=400)
     app_settings.save(db, **values)
     if section == "tls":
         s = app_settings.load(db, use_cache=False)
@@ -627,3 +690,11 @@ def updates_status():
     from . import updates
 
     return JSONResponse(updates.status())
+
+
+@router.post("/settings/raw-messages/purge")
+def purge_raw_messages(db: Session = Depends(get_db)):
+    from .ingest import purge_raw
+
+    n = purge_raw(db)
+    return RedirectResponse(f"/settings?section=privacy&msg={quote(f'{n} stored raw emails deleted.')}#privacy", status_code=303)

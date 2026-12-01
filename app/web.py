@@ -3,13 +3,13 @@ from __future__ import annotations
 import logging
 import threading
 from contextlib import asynccontextmanager
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from . import access, auth, config, senders, stats, tlsrpt_record
 from . import db as dbmod
@@ -24,11 +24,29 @@ from .templating import BASE, get_db, render
 log = logging.getLogger("dmarc.web")
 
 
+def _migrate_secrets(db) -> None:
+    """1.4: encrypt secrets saved by earlier versions, and keep only a hash of the API token."""
+    from . import secretbox
+    from .models import Setting
+
+    n = secretbox.migrate(db)
+    legacy = db.get(Setting, "api_token")
+    if legacy is not None and legacy.value:
+        token = str(legacy.value)
+        legacy.value = ""
+        db.commit()
+        app_settings.save(db, api_token=token)
+        n += 1
+    if n:
+        logging.getLogger("dmarc.secrets").info("Encrypted %s stored secrets from an earlier version", n)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     init_db()
     with dbmod.SessionLocal() as db:
+        _migrate_secrets(db)
         s = app_settings.load(db, use_cache=False)
     with dbmod.SessionLocal() as db:
         from .routes_admin import migrate_legacy_admin
@@ -60,15 +78,17 @@ async def auth_middleware(request: Request, call_next):
     path = request.url.path
     with dbmod.SessionLocal() as db:
         s = app_settings.load(db)
-        uid = auth.read_session(s.session_secret, request.cookies.get(auth.COOKIE))
-        user = db.get(User, uid) if uid else None
+        sess = auth.read_session(s.session_secret, request.cookies.get(auth.COOKIE))
+        user = db.get(User, sess["uid"]) if sess else None
         if user is not None:
-            if not user.active:
-                user = None
+            # revoked (password, role or access changed, or "sign out everywhere") or disabled
+            if not user.active or int(sess.get("v", -1)) != int(user.session_version or 0):
+                user, sess = None, None
             else:
                 _ = list(user.customers)  # load before the session closes
                 db.expunge(user)
     request.state.settings = s
+    request.state.session = sess
     request.state.user_obj = user
     request.state.user = user.label if user else None
     if path.startswith(PUBLIC_PREFIXES):
@@ -83,11 +103,18 @@ async def auth_middleware(request: Request, call_next):
                 return JSONResponse({"error": "forbidden"}, status_code=403)
             return render(request, "error.html", status_code=403, title="No access",
                           message="Your role doesn't allow this page. Ask an administrator if you need access.")
+        if access.needs_reauth(path, request.method) and not auth.is_fresh(sess, s.reauth_minutes):
+            if request.method in ("GET", "HEAD"):
+                back = path + (("?" + request.url.query) if request.url.query else "")
+            else:  # can't replay a form post: go back to the page it came from
+                ref = urlparse(request.headers.get("referer", ""))
+                back = ref.path if ref.path and ref.netloc in ("", request.url.netloc) else "/settings"
+            return RedirectResponse("/reauth?next=" + quote(back, safe=""), status_code=303)
         return await call_next(request)
     if path.startswith("/api/"):
         header = request.headers.get("authorization", "")
-        if (request.method == "GET" and s.api_token and header.lower().startswith("bearer ")
-                and auth.hmac.compare_digest(header[7:].strip(), s.api_token)):
+        if (request.method == "GET" and s.api_token_hash and header.lower().startswith("bearer ")
+                and auth.hmac.compare_digest(app_settings.hash_token(header[7:].strip()), s.api_token_hash)):
             return await call_next(request)
         return JSONResponse({"error": "authentication required"}, status_code=401)
     target = path + (("?" + request.url.query) if request.url.query else "")
@@ -174,11 +201,16 @@ def report_detail(rid: int, request: Request, db: Session = Depends(get_db)):
 
 @app.get("/ingest", response_class=HTMLResponse)
 def ingest_page(request: Request, db: Session = Depends(get_db)):
-    msgs = list(db.scalars(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(200)))
+    msgs = list(db.scalars(select(IncomingMessage).options(defer(IncomingMessage.raw))
+                           .order_by(IncomingMessage.id.desc()).limit(200)))
+    ids = [m.id for m in msgs]
+    raw_ids = set(db.scalars(select(IncomingMessage.id).where(IncomingMessage.id.in_(ids or [-1]),
+                                                              IncomingMessage.raw.is_not(None))))
     return render(
         request,
         "ingest.html",
         messages=msgs,
+        raw_ids=raw_ids,
         smtp_port=config.SMTP_PUBLIC_PORT,
         flash=request.query_params.get("msg"),
     )
@@ -198,7 +230,10 @@ async def upload(files: list[UploadFile], db: Session = Depends(get_db)):
 
 
 @app.get("/ingest/{mid}/raw")
-def raw_message(mid: int, db: Session = Depends(get_db)):
+def raw_message(mid: int, request: Request, db: Session = Depends(get_db)):
+    me = access.current_user(request)
+    if me is None or not me.has_role("admin"):  # raw email can hold personal information
+        raise HTTPException(403)
     msg = db.get(IncomingMessage, mid)
     if msg is None or msg.raw is None:
         raise HTTPException(404)

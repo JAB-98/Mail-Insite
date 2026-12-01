@@ -23,6 +23,16 @@ DEFAULT_GET, DEFAULT_POST = "viewer", "editor"
 UNSCOPED_ONLY = ("/settings", "/users", "/mail-dns", "/ingest", "/integrations/itglue", "/alerts/run")
 
 
+# Need a recent sign-in (Settings, users, and changes through integrations)
+REAUTH_ALWAYS = ("/settings", "/users")
+REAUTH_WRITES = ("/integrations",)
+
+
+def needs_reauth(path: str, method: str) -> bool:
+    write = method not in ("GET", "HEAD", "OPTIONS")
+    return path.startswith(REAUTH_ALWAYS) or (write and path.startswith(REAUTH_WRITES))
+
+
 def required_role(path: str, method: str) -> str:
     write = method not in ("GET", "HEAD", "OPTIONS")
     for prefix, get_role, post_role in RULES:

@@ -89,9 +89,13 @@ def test_settings_toggle_features(db, client):
     assert r.status_code == 400
     r = client.post("/account/password", data={"current": PASSWORD, "new": "n" * 12, "new2": "n" * 12}, follow_redirects=False)
     assert r.status_code == 303
-    old = settings.load(db, use_cache=False).api_token
-    client.post("/settings/api-token")
-    assert settings.load(db, use_cache=False).api_token != old
+    old = settings.load(db, use_cache=False).api_token_hash
+    page = client.post("/settings/api-token").text
+    new_hash = settings.load(db, use_cache=False).api_token_hash
+    assert new_hash and new_hash != old
+    token = page.split('id="api-token" class="mono">')[1].split("<")[0]
+    assert settings.hash_token(token) == new_hash  # shown once, stored only as a hash
+    assert token not in client.get("/settings").text
     assert "Settings" in client.get("/settings").text
     assert "v" in client.get("/about").text
 

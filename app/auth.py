@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
@@ -14,7 +15,7 @@ from . import config
 log = logging.getLogger("dmarc.auth")
 
 COOKIE = "dm_session"
-MAX_AGE = 14 * 24 * 3600
+MAX_HOURS = 12  # longest allowed session; the setting picks 1-12 hours
 
 
 def hash_password(password: str) -> str:
@@ -38,18 +39,39 @@ def _serializer(secret: str) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(secret, salt="dmarc-monitor-session")
 
 
-def make_session(secret: str, user_id: int, via: str = "local") -> str:
-    return _serializer(secret).dumps({"uid": int(user_id), "via": via})
+def make_session(secret: str, user, via: str = "local", hours: int = MAX_HOURS, expires: float | None = None,
+                 auth_at: float | None = None) -> str:
+    """Signed session cookie value.
+
+    uid/v: user and their session version (bumped to sign out every session).
+    auth:  when the user last proved who they are (re-authentication for sensitive pages).
+    exp:   hard expiry, never more than MAX_HOURS, earlier when the IdP says so (SAML)."""
+    now = time.time()
+    limit = now + max(1, min(MAX_HOURS, hours or MAX_HOURS)) * 3600
+    exp = min(limit, expires) if expires else limit
+    return _serializer(secret).dumps({"uid": int(user.id), "v": int(user.session_version or 0), "via": via,
+                                      "iat": int(now), "auth": int(auth_at or now), "exp": int(exp)})
 
 
-def read_session(secret: str, token: str | None) -> int | None:
+def read_session(secret: str, token: str | None) -> dict | None:
+    """The session data if the cookie is genuine and not expired (does not check the user)."""
     if not token:
         return None
     try:
-        data = _serializer(secret).loads(token, max_age=MAX_AGE)
-        return int(data["uid"])
+        data = _serializer(secret).loads(token, max_age=MAX_HOURS * 3600 + 60)
+        if not isinstance(data, dict) or "exp" not in data:  # sessions from before 1.4 don't count
+            return None
+        if time.time() >= float(data["exp"]):
+            return None
+        data["uid"] = int(data["uid"])
+        return data
     except (BadSignature, AttributeError, KeyError, TypeError, ValueError):
         return None
+
+
+def is_fresh(data: dict | None, minutes: int) -> bool:
+    """Did the user sign in (or re-authenticate) within the last `minutes`?"""
+    return bool(data) and time.time() - float(data.get("auth", 0)) < max(1, minutes) * 60
 
 
 # One-time setup code: printed to the web container's log on first start so only

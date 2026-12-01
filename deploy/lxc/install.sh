@@ -4,7 +4,9 @@
 #
 #   bash install.sh                      install the latest code from main
 #   bash install.sh --version v1.3.0     install a release tag
-#   bash install.sh --update             update an existing install and restart
+#   bash install.sh --update             update an existing install to the latest SIGNED release
+#                                        (download over HTTPS, signature and SHA-256 checked)
+#   bash install.sh --update --unsigned  update from the main branch instead (no signature)
 #   bash install.sh --cloudflare-token T also install Cloudflare Tunnel (cloudflared)
 #   bash install.sh --uninstall          remove services, code, database and settings
 #                                        (add --purge to also delete /var/lib/mail-insite)
@@ -28,6 +30,8 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE='' APT_LISTCHANGES_FRONTEND=none
 REPO="${MAIL_INSITE_REPO:-https://github.com/JAB-98/Mail-Insite.git}"
 VERSION="main"
 UPDATE=0
+UNSIGNED=0
+FROM_DIR=""    # install code from this (already verified) directory instead of git
 CF_TOKEN=""
 KEEP_MTA=0
 NO_SYSTEMD=0   # for testing in plain containers
@@ -37,6 +41,9 @@ ALLOW_PVE_HOST=0
 PVE_ARGS=()    # passed through to create-lxc.sh on a Proxmox host
 
 APP_DIR=/opt/mail-insite
+TRUST_FILE=$APP_DIR/trust/allowed_signers   # release signing keys, see deploy/keys/README.md
+SIGNER_ID="releases@mail-insite"
+SIG_NAMESPACE="mail-insite-release"
 ETC_DIR=/etc/mail-insite
 ENV_FILE=$ETC_DIR/mail-insite.env
 DATA_DIR=/var/lib/mail-insite
@@ -49,6 +56,8 @@ while [ $# -gt 0 ]; do
     --version) VERSION="$2"; shift 2 ;;
     --repo) REPO="$2"; shift 2 ;;
     --update) UPDATE=1; shift ;;
+    --unsigned) UNSIGNED=1; shift ;;
+    --from-dir) FROM_DIR="$2"; shift 2 ;;
     --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
     --keep-mta) KEEP_MTA=1; shift ;;
     --no-systemd) NO_SYSTEMD=1; shift ;;
@@ -112,7 +121,7 @@ fi
 say "Installing packages"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl git python3 python3-venv python3-dev postgresql openssl >/dev/null
+  ca-certificates curl git openssh-client python3 python3-venv python3-dev postgresql openssl >/dev/null
 PY_OK=$(python3 -c 'import sys; print(int(sys.version_info >= (3, 11)))')
 [ "$PY_OK" = 1 ] || die "Python 3.11 or newer is needed (Debian 12+ or Ubuntu 23.04+)."
 
@@ -132,17 +141,76 @@ install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$DATA_DIR"
 install -d -o root -g "$SVC_USER" -m 0750 "$ETC_DIR"
 
 # ------------------------------------------------------------------ code
-say "Fetching Mail Insite ($VERSION)"
-if [ -d "$APP_DIR/src/.git" ]; then
+# Signed releases: fetch the release over HTTPS, check the signature on SHA256SUMS against the
+# signing keys already installed (TRUST_FILE), check the tarball's SHA-256, then continue with
+# the installer from inside the verified release.
+signed_release() {
+  local repo api tag tmp base url
+  repo=$(echo "${REPO%.git}" | sed -E 's#^https://github.com/##')
+  api="https://api.github.com/repos/$repo/releases"
+  if [ "$VERSION" = main ] || [ "$VERSION" = latest ]; then api="$api/latest"; else api="$api/tags/$VERSION"; fi
+  tmp=$(mktemp -d)
+  curl -fsS --proto '=https' --tlsv1.2 -H "Accept: application/vnd.github+json" "$api" -o "$tmp/release.json" \
+    || die "Couldn't read the release list from GitHub."
+  tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$tmp/release.json") \
+    || die "No published release found."
+  base="https://github.com/$repo/releases/download/$tag"
+  say "Downloading signed release $tag"
+  for f in "mail-insite-${tag#v}.tar.gz" SHA256SUMS SHA256SUMS.sig; do
+    url="$base/$f"
+    curl -fsSL --proto '=https' --tlsv1.2 "$url" -o "$tmp/$f" || die "Couldn't download $f from release $tag."
+  done
+  say "Checking the signature"
+  ssh-keygen -Y verify -f "$TRUST_FILE" -I "$SIGNER_ID" -n "$SIG_NAMESPACE" -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" \
+    || die "The release signature is NOT valid. Nothing was installed."
+  grep -q " mail-insite-${tag#v}.tar.gz\$" "$tmp/SHA256SUMS" || die "The signed checksum list doesn't cover the download."
+  (cd "$tmp" && grep " mail-insite-${tag#v}.tar.gz\$" SHA256SUMS | sha256sum -c --quiet -) \
+    || die "The download doesn't match its signed SHA-256. Nothing was installed."
+  mkdir -p "$tmp/x"
+  tar -xzf "$tmp/mail-insite-${tag#v}.tar.gz" -C "$tmp/x" --no-same-owner
+  local dir
+  dir=$(find "$tmp/x" -mindepth 1 -maxdepth 1 -type d | head -1)
+  [ -f "$dir/deploy/lxc/install.sh" ] || die "The release has no installer."
+  say "Signature and SHA-256 OK. Installing $tag"
+  # hand over to the installer from the verified release
+  local args=(--update --from-dir "$dir")
+  [ "$KEEP_MTA" -eq 1 ] && args+=(--keep-mta)
+  exec bash "$dir/deploy/lxc/install.sh" "${args[@]}"
+}
+
+if [ "$UPDATE" -eq 1 ] && [ -z "$FROM_DIR" ] && [ "$UNSIGNED" -eq 0 ]; then
+  grep -qv '^[[:space:]]*\(#\|$\)' "$TRUST_FILE" 2>/dev/null || die "No release signing key is installed ($TRUST_FILE), so the update can't be verified. See deploy/keys/README.md, or use --unsigned to update from the main branch."
+  command -v ssh-keygen >/dev/null || apt-get install -y -qq openssh-client >/dev/null
+  signed_release
+fi
+
+if [ -n "$FROM_DIR" ]; then
+  say "Installing Mail Insite from $FROM_DIR"
+  [ -d "$APP_DIR/src" ] || install -d "$APP_DIR/src"
+  rm -rf "$APP_DIR/src.new"
+  cp -a "$FROM_DIR" "$APP_DIR/src.new"
+  rm -rf "$APP_DIR/src.old"
+  [ -d "$APP_DIR/src" ] && mv "$APP_DIR/src" "$APP_DIR/src.old"
+  mv "$APP_DIR/src.new" "$APP_DIR/src"
+  chown -R root:root "$APP_DIR/src"
+elif [ -d "$APP_DIR/src/.git" ]; then
+  say "Fetching Mail Insite ($VERSION)"
   git -C "$APP_DIR/src" fetch -q --depth 1 origin "$VERSION"
   git -C "$APP_DIR/src" checkout -q -f FETCH_HEAD
 elif [ "$UPDATE" -eq 1 ]; then
   die "No existing install in $APP_DIR."
 else
+  say "Fetching Mail Insite ($VERSION)"
   install -d "$APP_DIR"
   git clone -q --depth 1 --branch "$VERSION" "$REPO" "$APP_DIR/src"
 fi
-COMMIT=$(git -C "$APP_DIR/src" rev-parse HEAD)
+if [ -f "$APP_DIR/src/COMMIT" ]; then COMMIT=$(cat "$APP_DIR/src/COMMIT"); else COMMIT=$(git -C "$APP_DIR/src" rev-parse HEAD); fi
+# Release signing keys: installed with the first install, then only replaced by a release that
+# was itself verified with the previous keys (key rotation).
+if [ -s "$APP_DIR/src/deploy/keys/allowed_signers" ] && { [ -n "$FROM_DIR" ] || [ ! -s "$TRUST_FILE" ]; }; then
+  install -d -m 0755 "$APP_DIR/trust"
+  install -m 0644 "$APP_DIR/src/deploy/keys/allowed_signers" "$TRUST_FILE"
+fi
 APP_VERSION=$(cat "$APP_DIR/src/VERSION")
 
 say "Installing Python packages"
@@ -193,7 +261,6 @@ SMTP_PORT=25
 SMTPS_PORT=465
 SMTP_PUBLIC_PORT=25
 SMTPS_PUBLIC_PORT=465
-STORE_RAW_MESSAGES=true
 # DNS servers for the record checkers, e.g. 1.1.1.1,8.8.8.8 (default: system resolver)
 DNS_RESOLVERS=
 ENV
@@ -215,6 +282,26 @@ if [ "$ENC" = SQL_ASCII ]; then
     warn "The database uses SQL_ASCII encoding. It works, but non-English text is stored as raw bytes."
   fi
 fi
+
+# Key that encrypts saved secrets (API keys, tokens, passwords) and stored emails.
+# Kept outside the database; back it up separately (without it saved secrets can't be read).
+KEY_FILE=$ETC_DIR/secret.key
+if [ ! -s "$KEY_FILE" ]; then
+  if [ -s "$DATA_DIR/secret.key" ]; then  # created by the app before 1.4 moved it here
+    mv "$DATA_DIR/secret.key" "$KEY_FILE"
+  else
+    say "Creating the encryption key for saved secrets ($KEY_FILE)"
+    (umask 077; "$APP_DIR/venv/bin/python" -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" > "$KEY_FILE")
+  fi
+fi
+chown root:"$SVC_USER" "$KEY_FILE"
+chmod 0640 "$KEY_FILE"
+grep -q '^MAIL_INSITE_SECRET_KEY_FILE=' "$ENV_FILE" || echo "MAIL_INSITE_SECRET_KEY_FILE=$KEY_FILE" >> "$ENV_FILE"
+grep -q '^TRUSTED_PROXIES=' "$ENV_FILE" || cat >> "$ENV_FILE" <<ENV
+# Reverse proxies allowed to set X-Forwarded-For/-Proto: IPs or CIDR ranges, "cloudflare" for
+# Cloudflare's ranges. The built-in tunnel connects from 127.0.0.1.
+TRUSTED_PROXIES=127.0.0.1,::1
+ENV
 
 # Build info shown in the footer and About page
 sed -i '/^APP_VERSION=\|^BUILD_COMMIT=\|^BUILD_DATE=\|^SOURCE_URL=\|^INSTALL_METHOD=/d' "$ENV_FILE"

@@ -23,12 +23,45 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 
 from .db import Base
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class EncryptedText(TypeDecorator):
+    """Text encrypted with the key outside the database (app/secretbox.py)."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        from . import secretbox
+
+        return secretbox.encrypt(value)
+
+    def process_result_value(self, value, dialect):
+        from . import secretbox
+
+        return secretbox.decrypt(value)
+
+
+class EncryptedBytes(TypeDecorator):
+    impl = LargeBinary
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        from . import secretbox
+
+        return value if value is None or value.startswith(secretbox.PREFIX.encode()) else secretbox.encrypt_bytes(value)
+
+    def process_result_value(self, value, dialect):
+        from . import secretbox
+
+        return secretbox.decrypt_bytes(value)
 
 
 class Setting(Base):
@@ -66,6 +99,7 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     all_customers: Mapped[bool] = mapped_column(Boolean, default=True)  # False = only `customers`
     role_from_idp: Mapped[bool] = mapped_column(Boolean, default=True)  # SAML: update role from groups at login
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # +1 signs out every session
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -88,7 +122,7 @@ class Customer(Base):
     contact_email: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
     itglue_org_id: Mapped[str | None] = mapped_column(String(50), index=True)
-    cloudflare_api_token: Mapped[str | None] = mapped_column(Text)  # optional per-customer token
+    cloudflare_api_token: Mapped[str | None] = mapped_column(EncryptedText)  # optional per-customer token (encrypted)
     autotask_company_id: Mapped[str | None] = mapped_column(String(30))  # alerts open tickets here
     dmarc_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor DMARC for its domains
     tlsrpt_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor TLS-RPT for its domains
@@ -147,7 +181,7 @@ class IncomingMessage(Base):
     reports_found: Mapped[int] = mapped_column(Integer, default=0)
     reports_new: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
-    raw: Mapped[bytes | None] = mapped_column(LargeBinary)
+    raw: Mapped[bytes | None] = mapped_column(EncryptedBytes)  # encrypted; only kept when turned on in Settings
 
 
 class Report(Base):

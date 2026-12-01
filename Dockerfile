@@ -33,4 +33,6 @@ USER dmarc
 VOLUME ["/data"]
 
 EXPOSE 8080 2525 4465
-CMD ["uvicorn", "app.web:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Forwarded headers are trusted only from TRUSTED_PROXIES (default 127.0.0.1,::1; see app/proxies.py)
+ENV WEB_PORT=8080 ACME_HTTP_PORT=0
+CMD ["python", "-m", "app.serve"]

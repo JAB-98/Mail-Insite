@@ -1,10 +1,14 @@
 {% extends "base.html" %}
 {% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields, tunnel_fields %}
 {% block title %}Settings · {{ s.app_name }}{% endblock %}
+{% macro saved(key) -%}
+{%- set d = (secret_dates or {}).get(key) -%}
+{%- if d %} Saved {{ d.date }}.{% if d.days > 180 %} <strong>Over 6 months old: consider rotating it.</strong>{% endif %}{% endif -%}
+{%- endmacro %}
 {% block content %}
 <div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus sign-in, SSO and integrations.</div></div></div>
 <nav class="section-nav" aria-label="Settings sections">
-  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#updates">Updates</a><a href="#api">API</a>
+  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#privacy">Privacy</a><a href="#updates">Updates</a><a href="#api">API</a>
 </nav>
 {% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
@@ -93,12 +97,16 @@
       <label>Public URL <small>The address people use to reach this app, such as https://dmarc.example.com. SAML needs it.</small>
         <input type="url" name="public_url" value="{{ s.public_url }}" placeholder="https://dmarc.example.com"></label>
       <label class="check"><input type="checkbox" name="local_login_enabled" {{ 'checked' if s.local_login_enabled }}> <span>Allow sign-in with a local username and password<small>Turn off to require SSO. Keep at least one way in.</small></span></label>
+      <label>Sign-in lasts (hours) <small>1 to 12. SSO sign-ins end sooner if the identity provider says so.</small>
+        <input type="number" name="session_hours" value="{{ s.session_hours }}" min="1" max="12"></label>
+      <label>Ask for the password again after (minutes) <small>Before Settings, Users and integration changes, when the last sign-in is older than this.</small>
+        <input type="number" name="reauth_minutes" value="{{ s.reauth_minutes }}" min="5" max="120"></label>
       <button class="primary">Save</button>
     </form>
     <form class="card stack" id="integrations" method="post" action="/settings/integrations">
       <h2>Integrations</h2>
       <h3 style="margin:0">IT Glue</h3>
-      <label>API key <small>{{ 'A key is saved. Leave blank to keep it.' if s.itglue_api_key else 'IT Glue, Account, API Keys. Read-only is enough.' }}</small>
+      <label>API key <small>{{ ('A key is saved (encrypted). Leave blank to keep it.' ~ saved('itglue_api_key')) if s.itglue_api_key else 'IT Glue, Account, API Keys. Read-only is enough.' }}</small>
         <input type="password" name="itglue_api_key" autocomplete="off" placeholder="{{ '••••••••' if s.itglue_api_key else 'ITG.…' }}"></label>
       <label>Data centre
         <select name="itglue_region">
@@ -106,7 +114,7 @@
         </select></label>
       {% if s.itglue_api_key %}<label class="check"><input type="checkbox" name="clear_itglue"> <span>Remove the saved key</span></label>{% endif %}
       <h3 style="margin:8px 0 0">Cloudflare</h3>
-      <label>API token <small>{{ 'A token is saved. Leave blank to keep it.' if s.cloudflare_api_token else 'Create one with Zone, Zone, Read and Zone, DNS, Edit on the zones you manage. Customers can have their own token.' }}</small>
+      <label>API token <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_api_token')) if s.cloudflare_api_token else 'Create one with Zone, Zone, Read and Zone, DNS, Edit on the zones you manage. Customers can have their own token.' }}</small>
         <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_api_token else '' }}"></label>
       {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the saved token</span></label>{% endif %}
       <button class="primary">Save</button>
@@ -120,9 +128,29 @@
     <div class="card" id="api">
       <h2>API access</h2>
       <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-      <details><summary>Show token</summary><div class="rec-value" style="margin-top:6px"><span id="api-token">{{ s.api_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></details>
-      <form method="post" action="/settings/api-token" style="margin-top:10px"><button>Create a new token</button></form>
+      {% if new_token %}
+      <div class="alert" role="status"><strong>Copy this token now.</strong> Only a hash is kept, so it can't be shown again.
+        <div class="rec-value" style="margin-top:6px"><span id="api-token" class="mono">{{ new_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></div>
+      {% elif s.api_token_hash %}
+      <p class="muted">A token is set{% if s.api_token_created_at %} (created {{ s.api_token_created_at[:10] }}){% endif %}. It can't be shown again; create a new one if it's lost.</p>
+      {% else %}<p class="muted">No token yet. The API is off for scripts until you create one.</p>{% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <form method="post" action="/settings/api-token"><button>{{ 'Create a new token' if s.api_token_hash else 'Create a token' }}</button></form>
+        {% if s.api_token_hash %}<form method="post" action="/settings/api-token"><input type="hidden" name="revoke" value="1"><button>Revoke token</button></form>{% endif %}
+      </div>
     </div>
+    <form class="card stack" id="privacy" method="post" action="/settings/privacy">
+      <h2>Privacy</h2>
+      <label class="check"><input type="checkbox" name="store_raw_messages" {{ 'checked' if s.store_raw_messages }}> <span>Keep a copy of each received email<small>Off by default. Raw emails can contain personal information (Privacy Act 2020). Only the report data is needed; a copy only helps to debug or re-process a report. Copies are encrypted and only admins can download them.</small></span></label>
+      <label>Delete copies after (days) <small>1 to 30.</small><input type="number" name="raw_retention_days" value="{{ s.raw_retention_days }}" min="1" max="30"></label>
+      <p class="muted" style="margin:0;font-size:13px">Turning this off deletes every stored copy.</p>
+      <button class="primary">Save</button>
+    </form>
+    <form class="card" method="post" action="/settings/raw-messages/purge" onsubmit="return confirm('Delete every stored raw email now?')">
+      <h2>Delete stored emails</h2>
+      <p class="muted" style="margin-top:0">Removes every stored raw email now. Reports already imported are kept.</p>
+      <button>Delete all stored raw emails</button>
+    </form>
     <div class="card" id="updates">
       <h2>Updates</h2>
       <dl class="kv">
@@ -140,7 +168,7 @@
       </div>
       {% if upd.can_update %}
       <form method="post" action="/settings/updates" class="stack">
-        <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only new version numbers, not every change on main.</small></span></label>
+        <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only signed releases are installed, after their signature and SHA-256 are checked.</small></span></label>
       </form>
       {% if upd.status.state != 'idle' %}
       <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ upd.status.at.replace('T', ' ')[:16] }} UTC</span>{% endif %}</p>
@@ -161,6 +189,8 @@
       </script>
       {% endif %}
       {% endif %}
+      {% elif upd.method == 'lxc' %}
+      <p class="muted" style="margin-bottom:0">Updating from here needs a release signing key on this server, so downloads can be verified. None is installed yet. See <code>deploy/keys/README.md</code>; until then update from the command line.</p>
       {% elif upd.method == 'docker' %}
       <p class="muted" style="margin-bottom:4px">This is the Docker image. To update, on the Docker host run:</p>
       <pre class="err">docker compose pull && docker compose up -d</pre>
@@ -207,7 +237,7 @@
       <label>Security
         <select name="relay_security">{% for v, l in [('starttls', 'STARTTLS (587)'), ('ssl', 'TLS from the start (465)'), ('none', 'None (internal relay only)')] %}<option value="{{ v }}" {{ 'selected' if s.relay_security == v }}>{{ l }}</option>{% endfor %}</select></label>
       <label>Username <small>Leave blank for a relay that doesn't need sign-in</small><input type="text" name="relay_username" value="{{ s.relay_username }}" autocomplete="off"></label>
-      <label>Password <small>{{ 'Saved. Leave blank to keep it.' if s.relay_password else '' }}</small><input type="password" name="relay_password" autocomplete="new-password" placeholder="{{ '••••••••' if s.relay_password else '' }}"></label>
+      <label>Password <small>{{ ('Saved (encrypted). Leave blank to keep it.' ~ saved('relay_password')) if s.relay_password else '' }}</small><input type="password" name="relay_password" autocomplete="new-password" placeholder="{{ '••••••••' if s.relay_password else '' }}"></label>
       {% if s.relay_password %}<label class="check"><input type="checkbox" name="clear_relay_password"> <span>Remove the saved password</span></label>{% endif %}
       <label>From address <small>Defaults to the username</small><input type="text" name="alert_email_from" value="{{ s.alert_email_from }}" placeholder="alerts@example.com"></label>
       <div class="actions" style="justify-content:flex-start"><button class="primary">Save</button><button formaction="/settings/alerts/test-email" formnovalidate>Send a test email</button></div>
@@ -219,7 +249,7 @@
       <label>Minimum severity
         <select name="autotask_min_severity">{% for v in ['info', 'warning', 'critical'] %}<option value="{{ v }}" {{ 'selected' if s.autotask_min_severity == v }}>{{ v|capitalize }}</option>{% endfor %}</select></label>
       <label>API user name <small>An API-only user (Admin, Resources, Security level "API User")</small><input type="text" name="autotask_username" value="{{ s.autotask_username }}" autocomplete="off" placeholder="abc123@example.com"></label>
-      <label>Secret <small>{{ 'Saved. Leave blank to keep it.' if s.autotask_secret else '' }}</small><input type="password" name="autotask_secret" autocomplete="new-password" placeholder="{{ '••••••••' if s.autotask_secret else '' }}"></label>
+      <label>Secret <small>{{ ('Saved (encrypted). Leave blank to keep it.' ~ saved('autotask_secret')) if s.autotask_secret else '' }}</small><input type="password" name="autotask_secret" autocomplete="new-password" placeholder="{{ '••••••••' if s.autotask_secret else '' }}"></label>
       <label>API tracking identifier (integration code) <small>{{ 'Saved. Leave blank to keep it.' if s.autotask_integration_code else 'From the API user, "Tracking identifier"' }}</small><input type="password" name="autotask_integration_code" autocomplete="off" placeholder="{{ '••••••••' if s.autotask_integration_code else '' }}"></label>
       <label>Zone URL <small>Found automatically when you test the connection</small><input type="url" name="autotask_zone_url" value="{{ s.autotask_zone_url }}" placeholder="https://webservices15.autotask.net/ATServicesRest/"></label>
       <label>Default company ID <small>Used when the customer has none. 0 is your own company.</small><input type="text" name="autotask_company_id" value="{{ s.autotask_company_id }}" inputmode="numeric"></label>
