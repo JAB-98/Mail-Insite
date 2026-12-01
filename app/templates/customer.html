@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
+{% block title %}{{ customer.name }} · DMARC Monitor{% endblock %}
+{% block content %}
+<div class="head">
+  <div><div class="sub"><a href="/customers">Customers</a></div><h1>{{ customer.name }}</h1><div class="sub">{{ rows|length }} domain{{ '' if rows|length == 1 else 's' }}</div></div>
+  {{ range_picker(range) }}
+</div>
+{{ tiles(totals) }}
+{{ volume(chart) }}
+<div class="card">
+  <h2>Domains</h2>
+  {% if rows %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Domain</th><th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM aligned</th><th class="r">SPF aligned</th><th class="r">Fail</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr><td><a href="/domains/{{ r.domain.name }}?range={{ range }}">{{ r.domain.name }}</a></td><td>{{ policy_pill(r.policy) }}</td>
+      <td class="r">{{ r.totals.messages|num }}</td><td>{{ passbar(r.totals) }}</td><td class="r">{{ r.totals.dkim_pct|pct }}</td><td class="r">{{ r.totals.spf_pct|pct }}</td><td class="r {{ 'bad' if r.totals.failed }}">{{ r.totals.failed|num }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No domains assigned. Assign them on the <a href="/customers">Customers</a> page.</div>{% endif %}
+</div>
+<div class="card"><h2>Top sending sources</h2>{{ sources_table(sources) }}</div>
+{% endblock %}

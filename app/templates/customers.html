@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Customers · DMARC Monitor{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer. Optional: domains work fine unassigned.</div></div></div>
+<div class="grid2">
+  <div class="card">
+    <h2>Domains</h2>
+    {% if domains %}
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Domain</th><th>Customer</th></tr></thead>
+      <tbody>
+      {% for d in domains %}
+      <tr><td><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
+        <td><form class="inline" method="post" action="/domains/{{ d.name }}/customer">
+          <select name="customer_id" onchange="this.form.submit()">
+            <option value="">Unassigned</option>
+            {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == d.customer_id }}>{{ c.name }}</option>{% endfor %}
+          </select><noscript><button>Save</button></noscript>
+        </form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">No domains yet.</div>{% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <h2>Customers</h2>
+      {% for c in customers %}
+      <div style="display:flex;justify-content:space-between;padding:4px 0">
+        <a href="/customers/{{ c.id }}">{{ c.name }}</a>
+        <span class="muted">{{ c.domains|length }} domain{{ '' if c.domains|length == 1 else 's' }}
+          <form class="inline" method="post" action="/customers/{{ c.id }}/delete"><button class="link" title="Delete customer (domains are kept)">Delete</button></form></span>
+      </div>
+      {% else %}<p class="muted">None yet.</p>{% endfor %}
+      <form class="inline" method="post" action="/customers" style="margin-top:12px">
+        <input type="text" name="name" placeholder="Customer name" required><button class="primary">Add</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Add a domain</h2>
+      <p class="muted" style="margin-top:0">Domains are added automatically from reports. Add one here to assign it before its first report.</p>
+      <form class="inline" method="post" action="/domains"><input type="text" name="name" placeholder="example.com" required><button>Add</button></form>
+    </div>
+  </div>
+</div>
+{% endblock %}

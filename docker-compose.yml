@@ -1,0 +1,64 @@
+# DMARC monitor stack:
+#   db    - PostgreSQL holding domains, reports and records
+#   smtp  - receive-only SMTP server that ingests aggregate (rua) reports
+#   web   - dashboard + JSON API on http://localhost:8080
+name: dmarc-monitor
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://dmarc:${POSTGRES_PASSWORD:-dmarc}@db:5432/dmarc
+  STORE_RAW_MESSAGES: ${STORE_RAW_MESSAGES:-true}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dmarc
+      POSTGRES_USER: dmarc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dmarc}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dmarc -d dmarc"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  smtp:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.smtp_server"]
+    environment:
+      <<: *app-env
+      SMTP_PORT: "2525"
+      # Only accept mail addressed to these domains (comma separated). Empty = any.
+      SMTP_ACCEPT_DOMAINS: ${SMTP_ACCEPT_DOMAINS:-}
+    ports:
+      # Host port 25 for real MX delivery; change SMTP_PUBLISH_PORT if 25 is taken.
+      - "${SMTP_PUBLISH_PORT:-25}:2525"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      SMTP_PORT: ${SMTP_PUBLISH_PORT:-25}
+      SMTP_ACCEPT_DOMAINS: ${SMTP_ACCEPT_DOMAINS:-}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
+    ports:
+      - "${WEB_PUBLISH_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import policy_pill %}
+{% block title %}Report {{ report.report_id }} · DMARC Monitor{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <div class="sub"><a href="/domains/{{ report.domain.name }}">{{ report.domain.name }}</a></div>
+    <h1>Report from {{ report.org_name }}</h1>
+    <div class="sub">{{ report.date_begin.strftime('%Y-%m-%d %H:%M') }} to {{ report.date_end.strftime('%Y-%m-%d %H:%M') }} UTC · ID <span class="mono">{{ report.report_id }}</span>{% if report.org_email %} · {{ report.org_email }}{% endif %}</div>
+    <div class="sub">Policy: {{ policy_pill(report.p) }}{% if report.sp %} sp={{ report.sp }}{% endif %} · adkim={{ report.adkim or 'r' }} · aspf={{ report.aspf or 'r' }}{% if report.pct is not none %} · pct={{ report.pct }}{% endif %}</div>
+  </div>
+</div>
+<div class="card">
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Source IP</th><th class="r">Count</th><th>DMARC</th><th>Disposition</th><th>DKIM (aligned / results)</th><th>SPF (aligned / results)</th><th>Header from</th><th>Envelope from</th></tr></thead>
+    <tbody>
+    {% for r in records %}
+    <tr>
+      <td class="mono">{{ r.source_ip }}</td>
+      <td class="r">{{ r.count|num }}</td>
+      <td>{% if r.dmarc_pass %}<span class="pill good">✓ pass</span>{% else %}<span class="pill bad">✕ fail</span>{% endif %}</td>
+      <td>{{ r.disposition or '–' }}{% for x in r.reasons or [] %}<div class="muted">{{ x.get('type') }} {{ x.get('comment', '') }}</div>{% endfor %}</td>
+      <td><span class="{{ 'good' if r.dkim_aligned else 'bad' }}">{{ 'aligned' if r.dkim_aligned else 'not aligned' }}</span>
+        {% for d in r.dkim_results or [] %}<div class="muted">{{ d.get('domain') }}{% if d.get('selector') %} ({{ d.get('selector') }}){% endif %}: {{ d.get('result') }}</div>{% endfor %}</td>
+      <td><span class="{{ 'good' if r.spf_aligned else 'bad' }}">{{ 'aligned' if r.spf_aligned else 'not aligned' }}</span>
+        {% for s in r.spf_results or [] %}<div class="muted">{{ s.get('domain') }}: {{ s.get('result') }}</div>{% endfor %}</td>
+      <td>{{ r.header_from or '–' }}</td>
+      <td>{{ r.envelope_from or '–' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

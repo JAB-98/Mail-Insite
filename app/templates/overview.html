@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>All domains</h1>
+    <div class="sub">{% if last_incoming %}Last report email received {{ last_incoming.received_at.strftime('%Y-%m-%d %H:%M') }} UTC{% else %}No reports received yet. See the <a href="/ingest">ingest log</a> for setup.{% endif %}</div>
+  </div>
+  {{ range_picker(range, '&group=customer' if grouped else '') }}
+</div>
+{{ tiles(totals) }}
+{{ volume(chart) }}
+<div class="card">
+  <div class="head" style="margin-bottom: 8px">
+    <h2 style="margin: 0">Domains</h2>
+    {% if has_customers %}
+    <div class="seg">
+      <a href="?range={{ range }}" class="{{ 'on' if not grouped }}">By domain</a>
+      <a href="?range={{ range }}&group=customer" class="{{ 'on' if grouped }}">By customer</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if rows %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Domain</th><th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM aligned</th><th class="r">SPF aligned</th><th class="r">Fail</th><th>Last report</th></tr></thead>
+    <tbody>
+    {% macro drow(r) %}
+      <tr>
+        <td><a href="/domains/{{ r.domain.name }}?range={{ range }}">{{ r.domain.name }}</a></td>
+        <td>{{ policy_pill(r.policy) }}</td>
+        <td class="r">{{ r.totals.messages|num }}</td>
+        <td>{{ passbar(r.totals) }}</td>
+        <td class="r">{{ r.totals.dkim_pct|pct }}</td>
+        <td class="r">{{ r.totals.spf_pct|pct }}</td>
+        <td class="r {{ 'bad' if r.totals.failed }}">{{ r.totals.failed|num }}</td>
+        <td class="muted">{{ r.last_report.strftime('%Y-%m-%d') if r.last_report else '–' }}</td>
+      </tr>
+    {% endmacro %}
+    {% if groups %}
+      {% for c, t, members in groups %}
+      <tr class="group-h"><td colspan="2">{% if c %}<a href="/customers/{{ c.id }}?range={{ range }}">{{ c.name }}</a>{% else %}Unassigned{% endif %}</td>
+        <td class="r">{{ t.messages|num }}</td><td>{{ passbar(t) }}</td><td class="r">{{ t.dkim_pct|pct }}</td><td class="r">{{ t.spf_pct|pct }}</td><td class="r">{{ t.failed|num }}</td><td></td></tr>
+      {% for r in members %}{{ drow(r) }}{% endfor %}
+      {% endfor %}
+    {% else %}
+      {% for r in rows %}{{ drow(r) }}{% endfor %}
+    {% endif %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty">No domains yet. They appear automatically when the first report arrives.</div>
+  {% endif %}
+</div>
+{% endblock %}

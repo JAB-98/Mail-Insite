@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Ingest log · DMARC Monitor{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Ingest log</h1><div class="sub">Every email the SMTP receiver accepted, and every manual upload.</div></div></div>
+{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+<div class="grid2">
+  <div class="card">
+    <h2>Recent messages</h2>
+    {% if messages %}
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Received (UTC)</th><th>From / subject</th><th>Status</th><th class="r">Reports</th><th></th></tr></thead>
+      <tbody>
+      {% for m in messages %}
+      <tr>
+        <td class="muted" style="white-space:nowrap">{{ m.received_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{% if m.source == 'upload' %}<span class="pill">upload</span> {% endif %}{{ m.mail_from or '' }}<div class="muted">{{ m.subject or '' }}</div>
+          {% if m.error %}<details><summary>{{ 'Errors' if m.status == 'error' else 'Warnings' }}</summary><pre class="err">{{ m.error }}</pre></details>{% endif %}</td>
+        <td>{% set cls = {'ok':'good','duplicate':'','no_report':'warn','error':'bad'}[m.status] if m.status in ['ok','duplicate','no_report','error'] else '' %}<span class="pill {{ cls }}">{{ m.status.replace('_', ' ') }}</span></td>
+        <td class="r">{{ m.reports_new }} / {{ m.reports_found }}</td>
+        <td>{% if m.raw is not none %}<a href="/ingest/{{ m.id }}/raw">Raw</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="muted" style="margin-bottom:0">Reports column shows new / found. Duplicates (the same report sent twice) are ignored.</p>
+    {% else %}<div class="empty">Nothing received yet.</div>{% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <h2>Upload reports</h2>
+      <p class="muted" style="margin-top:0">Import <code>.xml</code>, <code>.xml.gz</code>, <code>.zip</code> or whole <code>.eml</code> files, e.g. a backlog from an existing mailbox.</p>
+      <form method="post" action="/ingest/upload" enctype="multipart/form-data">
+        <input type="file" name="files" multiple required style="max-width:100%"><br><br>
+        <button class="primary">Upload</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Receiving by email</h2>
+      <p style="margin-top:0">The SMTP receiver listens on port <code>{{ smtp_port }}</code> inside the stack.
+        {% if accept_domains %}It accepts mail for <code>{{ accept_domains|join(', ') }}</code>.{% else %}It accepts mail for any recipient; set <code>SMTP_ACCEPT_DOMAINS</code> to restrict it.{% endif %}</p>
+      <p class="muted" style="margin-bottom:0">Point your DMARC record's <code>rua=mailto:</code> at an address whose domain's MX resolves to this host, or forward reports to it from your mail server.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

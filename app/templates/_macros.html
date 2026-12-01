@@ -1,0 +1,67 @@
+{% macro range_picker(current, extra='') -%}
+<div class="seg">
+  {% for r in RANGES %}<a href="?range={{ r }}{{ extra }}" class="{{ 'on' if r == current }}">{{ 'All' if r == 'all' else r }}</a>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro tiles(t) -%}
+<div class="tiles">
+  <div class="tile"><div class="k">Messages</div><div class="v">{{ t.messages|num }}</div><div class="n">{{ t.reports|num }} reports</div></div>
+  <div class="tile"><div class="k">DMARC pass</div><div class="v {{ t.pass_pct|pct_class }}">{{ t.pass_pct|pct }}</div><div class="n">{{ t.passed|num }} pass · {{ t.failed|num }} fail</div></div>
+  <div class="tile"><div class="k">DKIM aligned</div><div class="v">{{ t.dkim_pct|pct }}</div><div class="n">{{ t.dkim|num }} messages</div></div>
+  <div class="tile"><div class="k">SPF aligned</div><div class="v">{{ t.spf_pct|pct }}</div><div class="n">{{ t.spf|num }} messages</div></div>
+  <div class="tile"><div class="k">Quarantined / rejected</div><div class="v">{{ (t.quarantined + t.rejected)|num }}</div><div class="n">{{ t.quarantined|num }} quarantine · {{ t.rejected|num }} reject</div></div>
+</div>
+{%- endmacro %}
+
+{% macro passbar(t) -%}
+{% if t.messages %}<span class="bar" aria-hidden="true"><i class="{{ 'full' if t.passed == t.messages }}" style="width: {{ (100 * t.passed / t.messages)|round(1) }}%"></i></span>{% endif %}<span class="{{ t.pass_pct|pct_class }}">{{ t.pass_pct|pct }}</span>
+{%- endmacro %}
+
+{% macro volume(chart, title='Volume over time') -%}
+<div class="card chart">
+  <h2>{{ title }}</h2>
+  {% if chart %}
+  <div class="legend"><span style="--c: var(--pass)">DMARC pass</span><span style="--c: var(--fail)">DMARC fail</span></div>
+  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily message volume, pass and fail">
+    {% for y, v in chart.yticks %}
+    <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+    <text class="axis" x="{{ chart.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v|num }}</text>
+    {% endfor %}
+    {% for b in chart.bars %}
+      {% if b.h_pass > 0 %}<rect class="p" x="{{ b.x }}" y="{{ b.y_pass }}" width="{{ b.w }}" height="{{ b.h_pass }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
+      {% if b.h_fail > 0 %}<rect class="f" x="{{ b.x }}" y="{{ b.y_fail }}" width="{{ b.w }}" height="{{ b.h_fail }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
+      <rect class="hit" x="{{ b.x }}" y="0" width="{{ b.w }}" height="{{ chart.baseline }}" data-day="{{ b.label }}" data-pass="{{ b.passed }}" data-fail="{{ b.failed }}"></rect>
+    {% endfor %}
+    {% for x, l in chart.xlabels %}<text class="axis" x="{{ x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
+  </svg>
+  {% else %}
+  <div class="empty">No report data in this period.</div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro policy_pill(p) -%}
+{% if p == 'reject' %}<span class="pill good">p=reject</span>{% elif p == 'quarantine' %}<span class="pill warn">p=quarantine</span>{% elif p %}<span class="pill bad">p={{ p }}</span>{% else %}<span class="muted">–</span>{% endif %}
+{%- endmacro %}
+
+{% macro sources_table(sources) -%}
+{% if sources %}
+<div class="tbl-wrap"><table>
+  <thead><tr><th>Source IP</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th class="r">Reporters</th><th>Header from</th></tr></thead>
+  <tbody>
+  {% for s in sources %}
+  <tr>
+    <td class="mono">{{ s.source_ip }}</td>
+    <td class="r">{{ s.totals.messages|num }}</td>
+    <td>{{ passbar(s.totals) }}</td>
+    <td class="r">{{ s.totals.dkim_pct|pct }}</td>
+    <td class="r">{{ s.totals.spf_pct|pct }}</td>
+    <td class="r">{{ s.reporters }}</td>
+    <td class="muted">{{ s.header_froms|join(', ') }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<div class="empty">No sources in this period.</div>{% endif %}
+{%- endmacro %}

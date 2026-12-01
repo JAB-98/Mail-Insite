@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
+{% block title %}{{ domain.name }} · DMARC Monitor{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <div class="sub"><a href="/?range={{ range }}">All domains</a>{% if domain.customer %} · <a href="/customers/{{ domain.customer.id }}?range={{ range }}">{{ domain.customer.name }}</a>{% endif %}</div>
+    <h1>{{ domain.name }}</h1>
+    {% if latest %}<div class="sub">Published policy: {{ policy_pill(latest.p) }}
+      {% if latest.sp %} sp={{ latest.sp }}{% endif %} · adkim={{ latest.adkim or 'r' }} · aspf={{ latest.aspf or 'r' }}{% if latest.pct is not none %} · pct={{ latest.pct }}{% endif %}</div>{% endif %}
+  </div>
+  {{ range_picker(range) }}
+</div>
+{{ tiles(totals) }}
+{{ volume(chart) }}
+<div class="card">
+  <h2>Sending sources</h2>
+  {{ sources_table(sources) }}
+</div>
+<div class="grid2">
+  <div class="card">
+    <h2>Recent reports</h2>
+    {% if reports %}
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Period</th><th>Reporter</th><th class="r">Messages</th><th></th></tr></thead>
+      <tbody>
+      {% for r in reports %}
+      <tr><td>{{ r.date_begin.strftime('%Y-%m-%d') }}</td><td>{{ r.org_name }}</td><td class="r">{{ r.message_count|num }}</td><td><a href="/reports/{{ r.id }}">Details</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">No reports in this period.</div>{% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <h2>Reporters</h2>
+      {% if reporters %}
+      <table><tbody>
+      {% for name, t in reporters %}<tr><td>{{ name }}</td><td class="r">{{ t.messages|num }}</td><td class="r">{{ passbar(t) }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% else %}<div class="empty">None</div>{% endif %}
+    </div>
+    <div class="card">
+      <h2>Customer</h2>
+      <form class="inline" method="post" action="/domains/{{ domain.name }}/customer">
+        <input type="hidden" name="next" value="/domains/{{ domain.name }}?range={{ range }}">
+        <select name="customer_id">
+          <option value="">Unassigned</option>
+          {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == domain.customer_id }}>{{ c.name }}</option>{% endfor %}
+        </select>
+        <button>Save</button>
+      </form>
+      {% if not customers %}<p class="muted" style="margin-bottom:0">Create customers on the <a href="/customers">Customers</a> page.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
