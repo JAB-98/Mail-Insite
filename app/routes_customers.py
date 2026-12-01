@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import dns_guide, stats
+from . import access, dns_guide, integrations, stats
 from .charts import volume_chart
 from .dmarc_record import is_valid_domain, normalise_domain
 from .ingest import get_or_create_domain
@@ -39,20 +39,25 @@ def _parse_domains(text: str) -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(good)), bad
 
 
-def _customer_or_404(db: Session, cid: int) -> Customer:
+def _customer_or_404(db: Session, cid: int, request: Request) -> Customer:
     cust = db.get(Customer, cid)
     if cust is None:
         raise HTTPException(404, "Unknown customer")
+    access.check_customer_allowed(request, cust)
     return cust
 
 
 @router.get("/customers", response_class=HTMLResponse)
 def customers_page(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
-    rows = stats.domain_table(db, since)
+    rows = stats.domain_table(db, since, access.domain_scope(request, db))
     groups = {(c.id if c else None): (t, members) for c, t, members in stats.customer_groups(db, rows)}
     tls = stats.tls_by_domain(db, since)
-    customers = list(db.scalars(select(Customer).order_by(Customer.name)))
+    cscope = access.customer_scope(request)
+    q = select(Customer).order_by(Customer.name)
+    if cscope is not None:
+        q = q.where(Customer.id.in_(cscope or [-1]))
+    customers = list(db.scalars(q))
     summary = []
     for c in customers:
         t, members = groups.get(c.id, (stats.Totals(), []))
@@ -63,19 +68,23 @@ def customers_page(request: Request, db: Session = Depends(get_db)):
                 tt.success += x.success
                 tt.failure += x.failure
         summary.append((c, t, tt))
-    unassigned = [d for d in db.scalars(select(Domain).where(Domain.customer_id.is_(None)).order_by(Domain.name))]
+    unassigned = [] if cscope is not None else list(
+        db.scalars(select(Domain).where(Domain.customer_id.is_(None)).order_by(Domain.name)))
     return render(request, "customers.html", range=rkey, summary=summary, customers=customers,
                   unassigned=unassigned, flash=request.query_params.get("msg"))
 
 
 @router.post("/customers")
 def create_customer(
+    request: Request,
     name: str = Form(...),
     contact_name: str = Form(""),
     contact_email: str = Form(""),
     domains: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    if access.customer_scope(request) is not None:
+        raise HTTPException(403, "Only users with access to all customers can add customers")
     name = name.strip()
     if not name:
         return RedirectResponse("/customers", status_code=303)
@@ -94,7 +103,7 @@ def create_customer(
 
 @router.get("/customers/{cid}", response_class=HTMLResponse)
 def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
-    cust = _customer_or_404(db, cid)
+    cust = _customer_or_404(db, cid, request)
     rkey, since = _range(request)
     ids = [d.id for d in cust.domains]
     s = request.state.settings
@@ -116,14 +125,21 @@ def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/customers/{cid}/edit")
 def edit_customer(
+    request: Request,
     cid: int,
     name: str = Form(...),
     contact_name: str = Form(""),
     contact_email: str = Form(""),
     notes: str = Form(""),
+    cloudflare_api_token: str = Form(""),
+    clear_cloudflare: str = Form(""),
     db: Session = Depends(get_db),
 ):
-    cust = _customer_or_404(db, cid)
+    cust = _customer_or_404(db, cid, request)
+    if cloudflare_api_token.strip():
+        cust.cloudflare_api_token = cloudflare_api_token.strip()
+    elif clear_cloudflare == "on":
+        cust.cloudflare_api_token = None
     name = name.strip()
     if name and name != cust.name and not db.scalar(select(Customer).where(Customer.name == name)):
         cust.name = name
@@ -135,17 +151,24 @@ def edit_customer(
 
 
 @router.post("/customers/{cid}/domains")
-def add_customer_domains(cid: int, domains: str = Form(""), db: Session = Depends(get_db)):
-    cust = _customer_or_404(db, cid)
+def add_customer_domains(
+    request: Request,
+    cid: int, domains: str = Form(""), db: Session = Depends(get_db)):
+    cust = _customer_or_404(db, cid, request)
     good, bad = _parse_domains(domains)
     moved = []
+    scoped = access.customer_scope(request) is not None
     for d in good:
         dom = get_or_create_domain(db, d)
         if dom.customer_id and dom.customer_id != cust.id:
+            if scoped:  # restricted users can't take domains from other customers
+                bad.append(f"{d} (belongs to another customer)")
+                continue
             moved.append(d)
         dom.customer_id = cust.id
     db.commit()
-    parts = [f"Added {len(good)} domain{'s' if len(good) != 1 else ''}"]
+    added = len(good) - len([b for b in bad if b.endswith("(belongs to another customer)")])
+    parts = [f"Added {added} domain{'s' if added != 1 else ''}"]
     if moved:
         parts.append(f"moved from another customer: {', '.join(moved)}")
     if bad:
@@ -154,7 +177,10 @@ def add_customer_domains(cid: int, domains: str = Form(""), db: Session = Depend
 
 
 @router.post("/customers/{cid}/domains/{name}/remove")
-def remove_customer_domain(cid: int, name: str, db: Session = Depends(get_db)):
+def remove_customer_domain(
+    request: Request,
+    cid: int, name: str, db: Session = Depends(get_db)):
+    _customer_or_404(db, cid, request)
     dom = db.scalar(select(Domain).where(Domain.name == name.lower(), Domain.customer_id == cid))
     if dom:
         dom.customer_id = None
@@ -163,9 +189,12 @@ def remove_customer_domain(cid: int, name: str, db: Session = Depends(get_db)):
 
 
 @router.post("/customers/{cid}/delete")
-def delete_customer(cid: int, db: Session = Depends(get_db)):
+def delete_customer(
+    request: Request,
+    cid: int, db: Session = Depends(get_db)):
     cust = db.get(Customer, cid)
     if cust:
+        access.check_customer_allowed(request, cust)
         for d in cust.domains:
             d.customer_id = None
         db.delete(cust)
@@ -175,18 +204,21 @@ def delete_customer(cid: int, db: Session = Depends(get_db)):
 
 @router.get("/customers/{cid}/dns", response_class=HTMLResponse)
 def customer_dns(cid: int, request: Request, db: Session = Depends(get_db)):
-    cust = _customer_or_404(db, cid)
+    cust = _customer_or_404(db, cid, request)
     s = request.state.settings
     domains = [d.name for d in sorted(cust.domains, key=lambda d: d.name)]
-    wildcard, guide = dns_guide.customer_guide(s, domains) if s.mail_domain else (False, {})
-    return render(request, "customer_dns.html", customer=cust, guide=guide, wildcard=wildcard,
+    wildcard, guide = dns_guide.customer_guide(s, domains, integrations.LOOKUP) if s.mail_domain else (False, {})
+    me = access.current_user(request)
+    can_cf = bool(cust.cloudflare_api_token or s.cloudflare_api_token) and me is not None and me.has_role("editor")
+    on_cf = integrations.cloudflare_status(domains) if can_cf and guide else {}
+    return render(request, "customer_dns.html", customer=cust, guide=guide, wildcard=wildcard, on_cf=on_cf,
                   summarise=dns_guide.summarise, flash=request.query_params.get("msg"),
                   print_mode=request.query_params.get("print") == "1")
 
 
 @router.get("/customers/{cid}/dns.zone", response_class=PlainTextResponse)
 def customer_zone(cid: int, request: Request, db: Session = Depends(get_db)):
-    cust = _customer_or_404(db, cid)
+    cust = _customer_or_404(db, cid, request)
     s = request.state.settings
     domains = [d.name for d in sorted(cust.domains, key=lambda d: d.name)]
     _, guide = dns_guide.customer_guide(s, domains)
@@ -199,7 +231,10 @@ def customer_zone(cid: int, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/domains/{name}/customer")
-def assign_customer(name: str, customer_id: str = Form(""), next: str = Form("/customers"), db: Session = Depends(get_db)):
+def assign_customer(request: Request, name: str, customer_id: str = Form(""), next: str = Form("/customers"),
+                    db: Session = Depends(get_db)):
+    if access.customer_scope(request) is not None:
+        raise HTTPException(403)
     dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
     if dom is None:
         raise HTTPException(404)
@@ -209,8 +244,10 @@ def assign_customer(name: str, customer_id: str = Form(""), next: str = Form("/c
 
 
 @router.post("/domains")
-def add_domain(name: str = Form(...), db: Session = Depends(get_db)):
+def add_domain(request: Request, name: str = Form(...), db: Session = Depends(get_db)):
     """Pre-register domains so they show up before their first report arrives."""
+    if access.customer_scope(request) is not None:
+        raise HTTPException(403)
     good, _ = _parse_domains(name)
     for d in good:
         get_or_create_domain(db, d)

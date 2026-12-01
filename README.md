@@ -27,8 +27,20 @@ Compose stack.
   status, existing policies preserved, copy buttons, zone-file download and a
   printable view to send to the customer.
 * **Record tools**: DMARC and TLS-RPT checkers (live DNS) and generators.
+* **Users and roles**: local accounts and **SAML 2.0 single sign-on** (Entra ID,
+  Okta, Google Workspace, JumpCloud, Authentik…). Roles are viewer, editor and
+  admin, set by hand or mapped from IdP groups. Any user can be limited to
+  chosen customers.
+* **IT Glue import**: pick organisations from a searchable list, review the
+  domains from each one's Domain Tracker, and import them as customers. Re-sync
+  later to pick up new domains.
+* **Cloudflare DNS**: when a domain's name servers are on Cloudflare, publish
+  the missing or outdated records (customer and mail server) in one click after
+  a preview. Existing DMARC policies and report destinations are kept.
+* **Cloudflare Tunnel**: optional `cloudflared` service to publish the web app
+  without opening a web port. Let's Encrypt can validate through Cloudflare DNS.
 * **First-run setup wizard**, **Settings** page (everything editable, DMARC and
-  TLS-RPT can each be switched off), admin login, API token.
+  TLS-RPT can each be switched off), API token.
 * **Branding**: name, logo, accent colour, copyright holder and footer text.
   Version, commit and build date in the footer and on the About page.
 * Light, dark and automatic themes. JSON API.
@@ -94,6 +106,7 @@ cover the infrastructure:
 | `SMTP_PUBLISH_PORT` | `25` | SMTP with STARTTLS |
 | `SMTPS_PUBLISH_PORT` | `465` | SMTP with implicit TLS |
 | `ACME_HTTP_PORT` | `80` | Let's Encrypt HTTP-01 challenge |
+| `TUNNEL_TOKEN` | | Cloudflare Tunnel token (with `--profile cloudflare`) |
 | `DNS_RESOLVERS` | Docker's | DNS servers for the checkers, e.g. `1.1.1.1,8.8.8.8` |
 | `STORE_RAW_MESSAGES` | `true` | Keep each email for download/re-processing |
 | `APP_VERSION`, `BUILD_COMMIT`, `BUILD_DATE`, `SOURCE_URL` | | Build info (set by `make up`) |
@@ -102,9 +115,70 @@ Optional first-start defaults, used only before the wizard runs: `MAIL_DOMAIN`,
 `SMTP_HOSTNAME`, `DMARC_MAILBOX`, `TLSRPT_MAILBOX`, `APP_NAME`, `TLS_MODE`,
 `LETSENCRYPT_EMAIL`, `PUBLIC_IPV4`, `PUBLIC_IPV6`, `DMARC_ENABLED`, `TLSRPT_ENABLED`.
 
+## Users, roles and SSO
+
+| Role | Can |
+|---|---|
+| Viewer | See dashboards, reports and DNS guides; use the record tools |
+| Editor | Also add and edit customers and domains, import from IT Glue, publish DNS through Cloudflare, see the ingest log |
+| Admin | Also manage users and all settings |
+
+Untick *Can see every customer* on a user to limit them to chosen customers;
+they then see only those customers' domains, reports and API data.
+
+**SAML SSO** (Settings, SAML single sign-on):
+
+1. Set the **Public URL** under Settings, Sign-in and users (must be `https://`).
+2. In your IdP create a SAML app with Entity ID `https://<public url>/saml/metadata`
+   and Reply/ACS URL `https://<public url>/saml/acs` (or upload the metadata from
+   `/saml/metadata`). Send the email and, for role mapping, a groups claim.
+3. Paste the IdP's metadata XML (or its URL) into the SAML form, set the group
+   names (or Entra group object IDs) for admin, editor and viewer, and turn SSO on.
+4. Once SSO works you can turn off local sign-in.
+
+Sign-in starts from this app (SP-initiated); responses must be signed and match
+a request this app sent within the last 10 minutes.
+
+## IT Glue
+
+Add an IT Glue API key (read-only is enough) and its data centre under Settings,
+Integrations. Then Customers, **Import from IT Glue**. Imported customers keep a
+link to their organisation; the DNS setup page has **Sync domains from IT Glue**.
+Domains already assigned to another customer are only moved if you tick them.
+
+## Cloudflare
+
+**DNS records.** Create an API token with *Zone: Read* and *DNS: Edit* for your
+zones and save it under Settings, Integrations. A customer can have its own token
+(on the customer page) when its zones are in a different Cloudflare account.
+Domains whose name servers are `*.ns.cloudflare.com` get a **Publish with
+Cloudflare** button on the DNS setup page; the mail server page has one too.
+Each run shows a preview first. Records in your mail domain (delegated
+reporting) use the token from Settings. The mail server A record is always
+created with the proxy off, because SMTP can't pass through Cloudflare's proxy.
+
+**Tunnel.** In Cloudflare Zero Trust, create a tunnel, add a public hostname
+(for example `dmarc.example.com`) pointing at `http://web:8080`, and copy the
+token. Then:
+
+```sh
+echo "TUNNEL_TOKEN=<token>" >> .env
+docker compose --profile cloudflare up -d
+```
+
+Set the Public URL in Settings to the tunnel hostname. You can then bind the
+web port to localhost only (`WEB_PUBLISH_PORT=127.0.0.1:8080`). Mail still needs
+ports 25/465 open to the internet and an MX host name with a grey-cloud (DNS
+only) A record; a tunnel only carries the web app.
+
+**Let's Encrypt without port 80.** In Settings, TLS certificate, choose
+*DNS record through Cloudflare*. Certbot then proves ownership with a TXT record
+using the Cloudflare token, so `ACME_HTTP_PORT` can be removed.
+
 ## Data model
 
 ```
+User *──* Customer (when the user is limited to chosen customers)
 Customer 1──* Domain 1──* Report 1──* Record                 DMARC
                      1──* TlsPolicy 1──* TlsFailure           TLS-RPT (TlsReport 1──* TlsPolicy)
 IncomingMessage   every email received, with mailbox and processing status

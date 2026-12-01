@@ -50,7 +50,12 @@
 <label>Let's Encrypt contact email <small>Let's Encrypt sends expiry warnings here.</small>
   <input type="email" name="letsencrypt_email" value="{{ s.letsencrypt_email }}" placeholder="admin@example.com"></label>
 <label class="check"><input type="checkbox" name="letsencrypt_staging" {{ 'checked' if s.letsencrypt_staging }}> <span>Use the Let's Encrypt staging server<small>For testing: no rate limits, but the certificate is not trusted.</small></span></label>
-<p class="muted" style="margin-top:0">Let's Encrypt checks <code>http://{{ s.mx_host or 'your-mail-host' }}/.well-known/acme-challenge/</code>, so port 80 on this server must reach the web container. Until a certificate is issued, a self-signed one is used so STARTTLS keeps working.</p>
+<label>How Let's Encrypt checks you own the name
+  <select name="le_challenge">
+    <option value="http-01" {{ 'selected' if s.le_challenge != 'dns-cloudflare' }}>Web check on port 80 (HTTP-01)</option>
+    <option value="dns-cloudflare" {{ 'selected' if s.le_challenge == 'dns-cloudflare' }}>DNS record through Cloudflare (DNS-01, no port 80 needed)</option>
+  </select></label>
+<p class="muted" style="margin-top:0">The web check fetches <code>http://{{ s.mx_host or 'your-mail-host' }}/.well-known/acme-challenge/</code>, so port 80 on this server must reach the web container. The DNS check needs the Cloudflare API token under Integrations and the mail domain on Cloudflare; use it when the web app sits behind Cloudflare Tunnel. Until a certificate is issued, a self-signed one is used so STARTTLS keeps working.</p>
 {%- endmacro %}
 
 {% macro status_pill(st) -%}

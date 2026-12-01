@@ -197,3 +197,16 @@ pre.log { font-family: var(--mono); font-size: 11px; background: var(--chip); pa
   body { background: #fff; color: #000; }
   .card { border: 1px solid #ccc; break-inside: avoid; }
 }
+
+dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0 0 14px; }
+dl.kv dt { color: var(--ink-2); }
+dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sso-btn { display: block; text-align: center; text-decoration: none; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 12px; margin: 14px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.pick-list { max-height: 60vh; overflow: auto; }
+.pick-list label.check { padding: 6px 0; border-bottom: 1px solid var(--line); margin: 0; }
+input[type=url], input[type=search] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+form.stack input[type=url], form.stack input[type=search] { display: block; width: 100%; margin-top: 4px; }
+a.button { display: inline-block; font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); text-decoration: none; }
+a.button.primary { background: var(--accent); color: #fff; border-color: transparent; }

@@ -43,6 +43,8 @@ _NEW_COLUMNS = [
     ("incoming_messages", "mailbox", "VARCHAR(20)"),
     ("customers", "contact_name", "VARCHAR(200)"),
     ("customers", "contact_email", "VARCHAR(300)"),
+    ("customers", "itglue_org_id", "VARCHAR(50)"),
+    ("customers", "cloudflare_api_token", "TEXT"),
 ]
 
 

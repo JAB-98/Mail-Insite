@@ -78,9 +78,9 @@ def test_settings_toggle_features(db, client):
     assert s.mailbox_for("tlsrpt@reports.example.net") is None
     page = client.get("/tools/check").text
     assert "TLS-RPT</a>" not in page.split('class="tabs"')[1].split("</nav>")[0]
-    r = client.post("/settings/password", data={"current": "wrong", "new": "x" * 12, "new2": "x" * 12})
+    r = client.post("/account/password", data={"current": "wrong", "new": "x" * 12, "new2": "x" * 12})
     assert r.status_code == 400
-    r = client.post("/settings/password", data={"current": PASSWORD, "new": "n" * 12, "new2": "n" * 12}, follow_redirects=False)
+    r = client.post("/account/password", data={"current": PASSWORD, "new": "n" * 12, "new2": "n" * 12}, follow_redirects=False)
     assert r.status_code == 303
     old = settings.load(db, use_cache=False).api_token
     client.post("/settings/api-token")

@@ -4,11 +4,17 @@
 <div class="narrow card">
   <h1 style="margin-bottom:16px">Sign in</h1>
   {% if error %}<div class="alert bad" role="alert">{{ error }}</div>{% endif %}
+  {% if s.saml_enabled %}
+  <a class="button primary sso-btn" href="/saml/login?next={{ next|urlencode }}">{{ s.saml_button_label or 'Sign in with SSO' }}</a>
+  {% if s.local_login_enabled %}<div class="or">or use a local account</div>{% endif %}
+  {% endif %}
+  {% if s.local_login_enabled %}
   <form method="post" action="/login" class="stack">
     <input type="hidden" name="next" value="{{ next }}">
-    <label>Username<input type="text" name="username" value="{{ s.admin_user }}" autocomplete="username" required></label>
-    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-    <button class="primary">Sign in</button>
+    <label>Username<input type="text" name="username" autocomplete="username" required {{ '' if s.saml_enabled else 'autofocus' }}></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="{{ '' if s.saml_enabled else 'primary' }}">Sign in</button>
   </form>
+  {% endif %}
 </div>
 {% endblock %}

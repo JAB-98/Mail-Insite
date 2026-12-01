@@ -5,7 +5,8 @@
 <div class="head">
   <div><div class="sub"><a href="/settings">Settings</a></div><h1>Mail server DNS</h1>
     <div class="sub">Records in the <strong>{{ s.mail_domain or 'mail domain' }}</strong> zone that make reports arrive at this server. Checked live.</div></div>
-  <div class="no-print"><a href="/mail-dns.zone"><button type="button">Download zone file</button></a></div>
+  <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap"><a href="/mail-dns.zone"><button type="button">Download zone file</button></a>
+    {% if on_cf %}<a class="button primary" href="/mail-dns/cloudflare">Publish with Cloudflare</a>{% endif %}</div>
 </div>
 {% if not s.mail_domain %}
 <div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first.</div>

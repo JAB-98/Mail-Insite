@@ -36,16 +36,17 @@ def _serializer(secret: str) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(secret, salt="dmarc-monitor-session")
 
 
-def make_session(secret: str, user: str) -> str:
-    return _serializer(secret).dumps({"u": user})
+def make_session(secret: str, user_id: int, via: str = "local") -> str:
+    return _serializer(secret).dumps({"uid": int(user_id), "via": via})
 
 
-def read_session(secret: str, token: str | None) -> str | None:
+def read_session(secret: str, token: str | None) -> int | None:
     if not token:
         return None
     try:
-        return _serializer(secret).loads(token, max_age=MAX_AGE).get("u")
-    except (BadSignature, AttributeError):
+        data = _serializer(secret).loads(token, max_age=MAX_AGE)
+        return int(data["uid"])
+    except (BadSignature, AttributeError, KeyError, TypeError, ValueError):
         return None
 
 

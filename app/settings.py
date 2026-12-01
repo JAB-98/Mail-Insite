@@ -32,6 +32,30 @@ class Settings:
     admin_password_hash: str = ""
     session_secret: str = ""
     api_token: str = ""
+    public_url: str = ""  # e.g. https://dmarc.example.com (needed for SAML)
+    local_login_enabled: bool = True
+    # SAML SSO
+    saml_enabled: bool = False
+    saml_button_label: str = "Sign in with SSO"
+    saml_idp_metadata_url: str = ""
+    saml_idp_entity_id: str = ""
+    saml_idp_sso_url: str = ""
+    saml_idp_slo_url: str = ""
+    saml_idp_cert: str = ""
+    saml_attr_email: str = "email"
+    saml_attr_name: str = "displayName"
+    saml_attr_groups: str = "groups"
+    saml_group_admin: str = ""
+    saml_group_editor: str = ""
+    saml_group_viewer: str = ""
+    saml_default_role: str = ""  # role when no group matches; "" = deny access
+    saml_auto_create: bool = True
+    saml_sp_cert: str = ""
+    saml_sp_key: str = ""
+    # Integrations
+    itglue_api_key: str = ""
+    itglue_region: str = "us"  # us | eu | au
+    cloudflare_api_token: str = ""
     # Branding
     app_name: str = "DMARC Monitor"
     accent_color: str = ""  # e.g. #2370cd; empty = default
@@ -49,6 +73,7 @@ class Settings:
     tlsrpt_mailbox: str = "tlsrpt"
     # TLS certificate
     tls_mode: str = "self-signed"  # self-signed | letsencrypt | off
+    le_challenge: str = "http-01"  # http-01 | dns-cloudflare
     letsencrypt_email: str = ""
     letsencrypt_staging: bool = False
     le_last_run: str = ""
@@ -95,6 +120,7 @@ def env_defaults() -> Settings:
     s.dmarc_enabled = _env_bool("DMARC_ENABLED", True)
     s.tlsrpt_enabled = _env_bool("TLSRPT_ENABLED", True)
     s.setup_complete = _env_bool("SKIP_SETUP", False)
+    s.public_url = _env("PUBLIC_URL").rstrip("/")
     return s
 
 
@@ -153,6 +179,7 @@ def set_blob(db: Session, key: str, data: bytes | None) -> None:
 
 def as_public_dict(s: Settings) -> dict:
     d = asdict(s)
-    for secret in ("admin_password_hash", "session_secret", "api_token", "le_last_output"):
+    for secret in ("admin_password_hash", "session_secret", "api_token", "le_last_output", "saml_sp_key",
+                   "itglue_api_key", "cloudflare_api_token"):
         d.pop(secret, None)
     return d

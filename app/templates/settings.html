@@ -2,9 +2,9 @@
 {% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields %}
 {% block title %}Settings · {{ s.app_name }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus security options.</div></div></div>
+<div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus sign-in, SSO and integrations.</div></div></div>
 <nav class="section-nav" aria-label="Settings sections">
-  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#security">Security</a><a href="#api">API</a>
+  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#api">API</a>
 </nav>
 {% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
@@ -20,6 +20,46 @@
       <h2>Branding</h2>
       {{ brand_fields(s) }}
       <button class="primary">Save</button>
+    </form>
+    {% set base = s.public_url or (request.base_url|string).rstrip('/') %}
+    <form class="card stack" id="saml" method="post" action="/settings/saml">
+      <h2>SAML single sign-on</h2>
+      <p class="muted" style="margin-top:0">Works with Microsoft Entra ID, Okta, Google Workspace, JumpCloud, Authentik and other SAML 2.0 identity providers. Give your identity provider these values:</p>
+      <dl class="kv">
+        <dt>Entity ID</dt><dd class="rec-value"><span>{{ base }}/saml/metadata</span> <button type="button" class="copy" data-copy-text="{{ base }}/saml/metadata">Copy</button></dd>
+        <dt>Reply (ACS) URL</dt><dd class="rec-value"><span>{{ base }}/saml/acs</span> <button type="button" class="copy" data-copy-text="{{ base }}/saml/acs">Copy</button></dd>
+        <dt>Metadata</dt><dd><a href="/saml/metadata">{{ base }}/saml/metadata</a></dd>
+      </dl>
+      <label class="check"><input type="checkbox" name="saml_enabled" {{ 'checked' if s.saml_enabled }}> <span>Turn on SSO<small>Adds a sign-in button to the login page.</small></span></label>
+      <label>Button text<input type="text" name="saml_button_label" value="{{ s.saml_button_label }}" maxlength="60"></label>
+      <label>Identity provider metadata XML <small>Paste it to fill in the fields below. Download it from your identity provider's app page.</small>
+        <textarea name="saml_idp_metadata_xml" placeholder="&lt;EntityDescriptor …" style="min-height:60px"></textarea></label>
+      <label>Or metadata URL<input type="url" name="saml_idp_metadata_url" value="{{ s.saml_idp_metadata_url }}" placeholder="https://login.microsoftonline.com/…/federationmetadata.xml"></label>
+      <label class="check"><input type="checkbox" name="fetch_metadata"> <span>Fetch the metadata URL when saving</span></label>
+      <details {{ 'open' if s.saml_idp_entity_id }}><summary>Identity provider details</summary>
+        <div class="stack" style="margin-top:10px">
+        <label>IdP entity ID<input type="text" name="saml_idp_entity_id" value="{{ s.saml_idp_entity_id }}"></label>
+        <label>IdP sign-on URL<input type="url" name="saml_idp_sso_url" value="{{ s.saml_idp_sso_url }}"></label>
+        <label>IdP signing certificate <small>PEM or base64</small><textarea name="saml_idp_cert" style="min-height:60px">{{ s.saml_idp_cert }}</textarea></label>
+        </div>
+      </details>
+      <details open><summary>Attributes and roles</summary>
+        <div class="stack" style="margin-top:10px">
+        <label>Email attribute<input type="text" name="saml_attr_email" value="{{ s.saml_attr_email }}"></label>
+        <label>Display name attribute<input type="text" name="saml_attr_name" value="{{ s.saml_attr_name }}"></label>
+        <label>Groups attribute <small>Entra ID sends http://schemas.microsoft.com/ws/2008/06/identity/claims/groups with group object IDs.</small><input type="text" name="saml_attr_groups" value="{{ s.saml_attr_groups }}"></label>
+        <label>Admin groups <small>Comma separated names or IDs</small><input type="text" name="saml_group_admin" value="{{ s.saml_group_admin }}"></label>
+        <label>Editor groups<input type="text" name="saml_group_editor" value="{{ s.saml_group_editor }}"></label>
+        <label>Viewer groups<input type="text" name="saml_group_viewer" value="{{ s.saml_group_viewer }}"></label>
+        <label>When no group matches
+          <select name="saml_default_role">
+            <option value="" {{ 'selected' if not s.saml_default_role }}>Refuse access</option>
+            {% for r in ['viewer', 'editor', 'admin'] %}<option value="{{ r }}" {{ 'selected' if s.saml_default_role == r }}>Give {{ r }} access</option>{% endfor %}
+          </select></label>
+        <label class="check"><input type="checkbox" name="saml_auto_create" {{ 'checked' if s.saml_auto_create }}> <span>Create users on first SSO sign-in<small>Otherwise an admin adds each user first, with the same username as their email.</small></span></label>
+        </div>
+      </details>
+      <button class="primary">Save SSO settings</button>
     </form>
   </div>
   <div>
@@ -47,12 +87,30 @@
       {% endif %}
       <p class="muted" style="margin-bottom:0">Let's Encrypt certificates are checked twice a day and renewed 30 days before expiry. The SMTP server reloads the new certificate automatically.</p>
     </div>
-    <form class="card stack" id="security" method="post" action="/settings/password">
-      <h2>Admin password</h2>
-      <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
-      <label>New password<input type="password" name="new" minlength="10" required autocomplete="new-password"></label>
-      <label>Repeat new password<input type="password" name="new2" minlength="10" required autocomplete="new-password"></label>
-      <button class="primary">Change password</button>
+    <form class="card stack" id="access" method="post" action="/settings/access">
+      <h2>Sign-in and users</h2>
+      <p class="muted" style="margin-top:0">Add people and set their role on the <a href="/users">Users</a> page. Change your own password under <a href="/account">My account</a>.</p>
+      <label>Public URL <small>The address people use to reach this app, such as https://dmarc.example.com. SAML needs it.</small>
+        <input type="url" name="public_url" value="{{ s.public_url }}" placeholder="https://dmarc.example.com"></label>
+      <label class="check"><input type="checkbox" name="local_login_enabled" {{ 'checked' if s.local_login_enabled }}> <span>Allow sign-in with a local username and password<small>Turn off to require SSO. Keep at least one way in.</small></span></label>
+      <button class="primary">Save</button>
+    </form>
+    <form class="card stack" id="integrations" method="post" action="/settings/integrations">
+      <h2>Integrations</h2>
+      <h3 style="margin:0">IT Glue</h3>
+      <label>API key <small>{{ 'A key is saved. Leave blank to keep it.' if s.itglue_api_key else 'IT Glue, Account, API Keys. Read-only is enough.' }}</small>
+        <input type="password" name="itglue_api_key" autocomplete="off" placeholder="{{ '••••••••' if s.itglue_api_key else 'ITG.…' }}"></label>
+      <label>Data centre
+        <select name="itglue_region">
+          {% for k, v in [('us', 'United States (api.itglue.com)'), ('eu', 'Europe (api.eu.itglue.com)'), ('au', 'Australia (api.au.itglue.com)')] %}<option value="{{ k }}" {{ 'selected' if s.itglue_region == k }}>{{ v }}</option>{% endfor %}
+        </select></label>
+      {% if s.itglue_api_key %}<label class="check"><input type="checkbox" name="clear_itglue"> <span>Remove the saved key</span></label>{% endif %}
+      <h3 style="margin:8px 0 0">Cloudflare</h3>
+      <label>API token <small>{{ 'A token is saved. Leave blank to keep it.' if s.cloudflare_api_token else 'Create one with Zone, Zone, Read and Zone, DNS, Edit on the zones you manage. Customers can have their own token.' }}</small>
+        <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_api_token else '' }}"></label>
+      {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the saved token</span></label>{% endif %}
+      <button class="primary">Save</button>
+      {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a></p>{% endif %}
     </form>
     <div class="card" id="api">
       <h2>API access</h2>

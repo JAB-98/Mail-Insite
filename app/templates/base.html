@@ -19,13 +19,17 @@
   {% if user and s.setup_complete %}
   <nav>
     <a href="/" class="{{ 'on' if p == '/' or p.startswith('/domains') or p.startswith('/reports') }}">Domains</a>
-    <a href="/customers" class="{{ 'on' if p.startswith('/customers') }}">Customers</a>
+    <a href="/customers" class="{{ 'on' if p.startswith('/customers') or p.startswith('/integrations') }}">Customers</a>
     {% if s.dmarc_enabled or s.tlsrpt_enabled %}
     <a href="{{ '/tools/check' if s.dmarc_enabled else '/tools/tlsrpt/check' }}" class="{{ 'on' if p.startswith('/tools') and p.endswith('/check') }}">Check records</a>
     <a href="{{ '/tools/generate' if s.dmarc_enabled else '/tools/tlsrpt/generate' }}" class="{{ 'on' if p.startswith('/tools') and p.endswith('/generate') }}">Generate records</a>
     {% endif %}
-    <a href="/ingest" class="{{ 'on' if p.startswith('/ingest') }}">Ingest log</a>
+    {% if me and me.has_role('editor') and me.all_customers %}<a href="/ingest" class="{{ 'on' if p.startswith('/ingest') }}">Ingest log</a>{% endif %}
+    {% if me and me.has_role('admin') %}
+    <a href="/users" class="{{ 'on' if p.startswith('/users') }}">Users</a>
     <a href="/settings" class="{{ 'on' if p.startswith('/settings') or p.startswith('/mail-dns') }}">Settings</a>
+    {% endif %}
+    <a href="/account" class="{{ 'on' if p.startswith('/account') }}">My account</a>
   </nav>
   {% else %}<nav></nav>{% endif %}
   <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Colour theme: automatic" title="Colour theme: automatic">

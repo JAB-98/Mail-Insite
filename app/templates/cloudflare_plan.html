@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="{{ back }}">{{ back_label }}</a></div><h1>{{ title }}</h1>
+  <div class="sub">{% if results is none %}These changes would be made in Cloudflare. Nothing changes until you confirm.{% else %}Done. Cloudflare usually serves the new records within a minute.{% endif %}</div></div></div>
+{% for e in errors %}<div class="alert bad" role="alert">Cloudflare: {{ e }}</div>{% endfor %}
+{% if results is not none %}
+  {% set ok = results|selectattr('done')|list %}{% set bad = results|rejectattr('done')|list %}
+  <div class="alert {{ 'good' if not bad else 'bad' }}" role="status">{{ ok|length }} record{{ 's' if ok|length != 1 }} published{% if bad %}, {{ bad|length }} failed{% endif %}.</div>
+{% endif %}
+<form method="post" action="{{ action or '' }}" class="card">
+  <div class="tbl-wrap"><table class="rec-table">
+    <thead><tr>{% if action %}<th></th>{% endif %}<th>Change</th><th>Name</th><th>Type</th><th>Value</th><th>Cloudflare zone</th></tr></thead>
+    <tbody>
+    {% for c in changes %}
+    <tr>
+      {% if action %}<td>{% if c.action in ('create', 'update') %}<input type="checkbox" name="pick" value="{{ key(c) }}" aria-label="Apply {{ c.record.name }}" {{ 'checked' if c.action == 'create' or c.record.required }}>{% endif %}</td>{% endif %}
+      <td style="white-space:nowrap">
+        {% if c.error %}<span class="pill bad status">✕ Failed</span>
+        {% elif c.done %}<span class="pill good status">✓ {{ 'Added' if c.action == 'create' else 'Updated' }}</span>
+        {% elif c.action == 'create' %}<span class="pill warn status">+ Add</span>
+        {% elif c.action == 'update' %}<span class="pill warn status">! Update</span>
+        {% elif c.action == 'ok' %}<span class="pill good status">✓ Already set</span>
+        {% else %}<span class="pill status">– Skip</span>{% endif %}
+        {% if not c.record.required %}<div class="muted" style="font-size:11px">recommended</div>{% endif %}
+      </td>
+      <td class="mono" style="font-size:12px">{{ c.record.name }}</td>
+      <td class="mono">{{ c.record.rtype }}</td>
+      <td><div class="rec-value">{{ c.new or c.record.value }}</div>
+        {% if c.action == 'update' and c.old %}<div class="rec-cur">Replaces: {{ c.old }}</div>{% endif %}
+        {% if c.reason %}<div class="muted" style="font-size:12px">{{ c.reason }}</div>{% endif %}
+        {% if c.error %}<div class="bad" style="font-size:12px">{{ c.error }}</div>{% endif %}</td>
+      <td class="mono" style="font-size:12px">{{ c.zone_name or '–' }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6"><div class="empty">No records to publish. Check the mail domain and the DMARC and TLS-RPT switches in Settings.</div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if action %}
+    {% set n = changes|selectattr('action', 'in', ['create', 'update'])|list|length %}
+    <div class="actions" style="justify-content:flex-start;margin-top:12px">
+      {% if n %}<button class="primary">Publish ticked records</button>{% else %}<span class="muted">Everything Cloudflare can manage here is already set.</span>{% endif %}
+      <a href="{{ back }}">Cancel</a>
+    </div>
+    <p class="muted" style="margin-bottom:0">Updated DMARC and TLS-RPT records keep the existing policy and destinations; this app's address is added. Recommended records that would replace an existing value start unticked.</p>
+  {% else %}
+    <div style="margin-top:12px"><a href="{{ back }}">Back to {{ back_label }}</a></div>
+  {% endif %}
+</form>
+{% endblock %}

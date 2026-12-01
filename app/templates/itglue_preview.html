@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Import from IT Glue · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/customers">Customers</a> · <a href="/integrations/itglue">IT Glue</a></div><h1>Check the import</h1>
+  <div class="sub">Domains come from each organisation's Domain Tracker. Untick any you don't want monitored.</div></div></div>
+<form method="post" action="/integrations/itglue/import" class="stack">
+{% for r in rows %}
+  <div class="card">
+    <input type="hidden" name="org_ids" value="{{ r.id }}">
+    <label>Customer name {% if r.customer %}<small>Links to the existing customer <a href="/customers/{{ r.customer.id }}">{{ r.customer.name }}</a>.</small>{% endif %}
+      <input type="text" name="name_{{ r.id }}" value="{{ r.customer.name if r.customer else r.name }}" maxlength="200" required></label>
+    {% if r.domains %}
+    {% for d, owner in r.domains %}
+      <label class="check" style="margin:0 0 6px"><input type="checkbox" name="domains_{{ r.id }}" value="{{ d }}" {{ 'checked' if not owner or (r.customer and owner.id == r.customer.id) }}>
+        <span class="mono">{{ d }}{% if owner and not (r.customer and owner.id == r.customer.id) %} <small>Now with {{ owner.name }}. Tick to move it.</small>{% elif owner %} <small>Already added</small>{% endif %}</span></label>
+    {% endfor %}
+    {% else %}<p class="muted" style="margin:0">No domains in this organisation's Domain Tracker. The customer is still created.</p>{% endif %}
+  </div>
+{% else %}
+  <div class="card"><div class="empty">Those organisations were not found.</div></div>
+{% endfor %}
+{% if rows %}<div><button class="primary">Import {{ rows|length }} customer{{ 's' if rows|length != 1 }}</button> <a href="/integrations/itglue">Back</a></div>{% endif %}
+</form>
+{% endblock %}

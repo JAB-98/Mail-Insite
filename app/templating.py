@@ -59,4 +59,5 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             s = app_settings.load(db)
     ctx.setdefault("s", s)
     ctx.setdefault("user", getattr(request.state, "user", None))
+    ctx.setdefault("me", getattr(request.state, "user_obj", None))
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)

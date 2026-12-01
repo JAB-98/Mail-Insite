@@ -9,6 +9,8 @@
   <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap">
     <a href="/customers/{{ customer.id }}/dns.zone"><button type="button">Download records</button></a>
     <button type="button" onclick="window.print()">Print / save as PDF</button>
+    {% if on_cf and on_cf.values()|select|list|length > 1 %}<a class="button primary" href="/integrations/cloudflare/customers/{{ customer.id }}">Publish all with Cloudflare</a>{% endif %}
+    {% if customer.itglue_org_id and s.itglue_api_key and me and me.all_customers and me.has_role('editor') %}<form method="post" action="/integrations/itglue/sync/{{ customer.id }}"><button type="submit">Sync domains from IT Glue</button></form>{% endif %}
   </div>
 </div>
 <nav class="tabs no-print" aria-label="Customer sections">
@@ -20,12 +22,15 @@
 <div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first; every record points at it.</div>
 {% endif %}
 
+{% set can_edit = me and me.has_role('editor') %}
+{% if can_edit %}
 <form class="card stack no-print" method="post" action="/customers/{{ customer.id }}/domains">
   <h2>Add domains</h2>
   <label style="margin-bottom:8px">Domains <small>One per line, or separated by commas. A domain already owned by another customer moves here.</small>
     <textarea name="domains" placeholder="example.com&#10;example.co.nz" style="min-height:60px"></textarea></label>
   <button class="primary">Add</button>
 </form>
+{% endif %}
 
 {% if s.dmarc_enabled and s.mail_domain %}
 <div class="card">
@@ -42,12 +47,13 @@
 
 {% for domain, recs in guide.items() %}
 <div class="card domain-block">
-  <h3>{{ domain }} {{ status_pill(summarise(recs)) }}
+  <h3>{{ domain }} {{ status_pill(summarise(recs)) }}{% if on_cf.get(domain) %} <span class="pill">Cloudflare DNS</span>{% endif %}
     <span class="no-print" style="margin-left:auto;display:flex;gap:10px;font-weight:400;font-size:13px">
+      {% if on_cf.get(domain) %}<a href="/integrations/cloudflare/customers/{{ customer.id }}?domain={{ domain }}" title="This domain's name servers are on Cloudflare">Publish with Cloudflare</a>{% endif %}
       <a href="/domains/{{ domain }}">Statistics</a>
       {% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain }}">Check DMARC</a>{% endif %}
       {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain }}">Check TLS-RPT</a>{% endif %}
-      <form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" onsubmit="return confirm('Remove {{ domain }} from {{ customer.name|e }}? Report history is kept.')"><button class="link">Remove</button></form>
+      {% if can_edit %}<form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" onsubmit="return confirm('Remove {{ domain }} from {{ customer.name|e }}? Report history is kept.')"><button class="link">Remove</button></form>{% endif %}
     </span>
   </h3>
   {% if recs %}{{ record_table(recs, show_zone=True) }}{% else %}<p class="muted" style="margin:0">Turn on DMARC or TLS-RPT in Settings to see records.</p>{% endif %}

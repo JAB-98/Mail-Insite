@@ -33,12 +33,36 @@ def db(monkeypatch):
 
 def configure(db, **extra):
     """Complete setup directly in the DB (mail domain reports.example.net, both features on)."""
-    from app import auth, settings
+    from sqlalchemy import select
 
-    values = dict(setup_complete=True, admin_user="admin", admin_password_hash=auth.hash_password(PASSWORD),
-                  mail_domain="reports.example.net", api_token="test-token", tls_mode="off")
+    from app import auth, settings
+    from app.models import User
+
+    values = dict(setup_complete=True, mail_domain="reports.example.net", api_token="test-token", tls_mode="off")
     values.update(extra)
     settings.save(db, **values)
+    if db.scalar(select(User).where(User.username == "admin")) is None:
+        db.add(User(username="admin", password_hash=auth.hash_password(PASSWORD), role="admin"))
+        db.commit()
+
+
+def add_user(db, username, role="viewer", customers=None, password=PASSWORD, **kw):
+    from app import auth
+    from app.models import User
+
+    u = User(username=username, password_hash=auth.hash_password(password), role=role,
+             all_customers=customers is None, **kw)
+    u.customers = list(customers or [])
+    db.add(u)
+    db.commit()
+    return u
+
+
+def login(c, username, password=PASSWORD):
+    c.cookies.clear()
+    r = c.post("/login", data={"username": username, "password": password}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    return c
 
 
 @pytest.fixture()

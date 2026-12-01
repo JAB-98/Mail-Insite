@@ -11,11 +11,14 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
+    Column,
     DateTime,
     ForeignKey,
     Integer,
     LargeBinary,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -38,6 +41,44 @@ class Setting(Base):
     blob: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
+user_customers = Table(
+    "user_customers",
+    Base.metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("customer_id", ForeignKey("customers.id", ondelete="CASCADE"), primary_key=True),
+)
+
+ROLES = ("viewer", "editor", "admin")
+
+
+class User(Base):
+    """Local or SSO (SAML) user. Roles: viewer < editor < admin."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(300))
+    display_name: Mapped[str | None] = mapped_column(String(200))
+    password_hash: Mapped[str | None] = mapped_column(String(300))  # None for SSO-only users
+    role: Mapped[str] = mapped_column(String(20), default="viewer")
+    source: Mapped[str] = mapped_column(String(20), default="local")  # local | saml
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    all_customers: Mapped[bool] = mapped_column(Boolean, default=True)  # False = only `customers`
+    role_from_idp: Mapped[bool] = mapped_column(Boolean, default=True)  # SAML: update role from groups at login
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    customers: Mapped[list["Customer"]] = relationship(secondary=user_customers)
+
+    def has_role(self, role: str) -> bool:
+        return ROLES.index(self.role) >= ROLES.index(role) if self.role in ROLES else False
+
+    @property
+    def label(self) -> str:
+        return self.display_name or self.username
+
+
 class Customer(Base):
     __tablename__ = "customers"
 
@@ -46,6 +87,8 @@ class Customer(Base):
     contact_name: Mapped[str | None] = mapped_column(String(200))
     contact_email: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
+    itglue_org_id: Mapped[str | None] = mapped_column(String(50), index=True)
+    cloudflare_api_token: Mapped[str | None] = mapped_column(Text)  # optional per-customer token
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")

@@ -2,7 +2,8 @@
 {% from "_macros.html" import passbar %}
 {% block title %}Customers · {{ s.app_name }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer and get each customer's DNS set up.</div></div></div>
+<div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer and get each customer's DNS set up.</div></div>
+  {% if s.itglue_api_key and me and me.all_customers and me.has_role('editor') %}<a class="button" href="/integrations/itglue">Import from IT Glue</a>{% endif %}</div>
 {% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
 <div class="grid2">
   <div class="card">
@@ -26,6 +27,7 @@
     {% else %}<div class="empty">No customers yet. Add one on the right.</div>{% endif %}
   </div>
   <div>
+    {% if me and me.all_customers and me.has_role('editor') %}
     <form class="card stack" method="post" action="/customers">
       <h2>Add a customer</h2>
       <label>Name<input type="text" name="name" required maxlength="200"></label>
@@ -34,22 +36,25 @@
       <label>Domains <small>One per line, or separated by commas. You can add more later.</small><textarea name="domains" placeholder="example.com&#10;example.co.nz"></textarea></label>
       <button class="primary">Add customer</button>
     </form>
+    {% endif %}
+    {% if me and me.all_customers %}
     <div class="card">
       <h2>Domains without a customer</h2>
       {% if unassigned %}
       <table><tbody>
       {% for d in unassigned %}
       <tr><td><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
-        <td><form class="inline" method="post" action="/domains/{{ d.name }}/customer">
+        <td>{% if me and me.has_role('editor') %}<form class="inline" method="post" action="/domains/{{ d.name }}/customer">
           <select name="customer_id" onchange="this.form.submit()" aria-label="Customer for {{ d.name }}">
             <option value="">Unassigned</option>
             {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
           </select><noscript><button>Save</button></noscript>
-        </form></td></tr>
+        </form>{% endif %}</td></tr>
       {% endfor %}
       </tbody></table>
       {% else %}<p class="muted" style="margin:0">Every domain belongs to a customer.</p>{% endif %}
     </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

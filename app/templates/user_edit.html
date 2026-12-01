@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_forms.html" import errors_box %}
+{% from "_user_fields.html" import user_fields %}
+{% block title %}{{ u.username }} · Users · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/users">Users</a></div><h1>{{ u.username }}</h1>
+  <div class="sub">{{ 'Signs in with SSO' if u.source == 'saml' else 'Local account' }}{% if u.last_login_at %}, last signed in {{ u.last_login_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}</div></div></div>
+{{ errors_box(errors) }}
+<div class="grid2">
+  <form class="card stack" method="post" action="/users/{{ u.id }}">
+    <h2>Details and access</h2>
+    {{ user_fields(u, customers, roles) }}
+    {% if u.source == 'saml' %}
+    <label class="check"><input type="checkbox" name="role_from_idp" {{ 'checked' if u.role_from_idp }}> <span>Take the role from SSO groups at each sign-in<small>Untick to keep the role set here.</small></span></label>
+    {% endif %}
+    <label class="check"><input type="checkbox" name="active" {{ 'checked' if u.active }}> <span>Account active</span></label>
+    <label>{{ 'Set a new password' if u.password_hash else 'Set a password' }} <small>{% if u.source == 'saml' %}Optional. Lets this SSO user also sign in locally.{% else %}Leave blank to keep the current one.{% endif %}</small>
+      <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
+    <button class="primary">Save</button>
+  </form>
+  <div class="card">
+    <h2>Remove</h2>
+    <p class="muted">Deleting a user removes their access. Reports and customers are not affected.</p>
+    <form method="post" action="/users/{{ u.id }}/delete" onsubmit="return confirm('Delete {{ u.username|e }}?')"><button>Delete user</button></form>
+  </div>
+</div>
+{% endblock %}

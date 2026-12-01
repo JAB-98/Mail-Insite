@@ -11,14 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import auth, config, stats, tlsrpt_record
+from . import access, auth, config, stats, tlsrpt_record
 from . import db as dbmod
 from . import settings as app_settings
 from .charts import volume_chart
 from .db import init_db
 from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
 from .ingest import ingest_upload
-from .models import Customer, Domain, IncomingMessage, Report
+from .models import Customer, Domain, IncomingMessage, Report, User
 from .templating import BASE, get_db, render
 
 log = logging.getLogger("dmarc.web")
@@ -30,6 +30,10 @@ async def lifespan(app: FastAPI):
     init_db()
     with dbmod.SessionLocal() as db:
         s = app_settings.load(db, use_cache=False)
+    with dbmod.SessionLocal() as db:
+        from .routes_admin import migrate_legacy_admin
+
+        migrate_legacy_admin(db)
     if not s.setup_complete:
         auth.setup_code()  # prints the one-time code to the log
     from .routes_admin import start_cert_maintenance
@@ -43,7 +47,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="DMARC Monitor", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
-PUBLIC_PREFIXES = ("/static/", "/brand/", "/.well-known/acme-challenge/", "/healthz", "/login", "/setup")
+PUBLIC_PREFIXES = ("/static/", "/brand/", "/.well-known/acme-challenge/", "/healthz", "/login", "/setup", "/saml/")
 
 
 @app.middleware("http")
@@ -51,19 +55,34 @@ async def auth_middleware(request: Request, call_next):
     path = request.url.path
     with dbmod.SessionLocal() as db:
         s = app_settings.load(db)
+        uid = auth.read_session(s.session_secret, request.cookies.get(auth.COOKIE))
+        user = db.get(User, uid) if uid else None
+        if user is not None:
+            if not user.active:
+                user = None
+            else:
+                _ = list(user.customers)  # load before the session closes
+                db.expunge(user)
     request.state.settings = s
-    request.state.user = auth.read_session(s.session_secret, request.cookies.get(auth.COOKIE))
+    request.state.user_obj = user
+    request.state.user = user.label if user else None
     if path.startswith(PUBLIC_PREFIXES):
         return await call_next(request)
     if not s.setup_complete:
         if path.startswith("/api/"):
             return JSONResponse({"error": "setup not complete"}, status_code=503)
         return RedirectResponse("/setup", status_code=303)
-    if request.state.user:
+    if user is not None:
+        if not access.allowed(user, path, request.method):
+            if path.startswith("/api/"):
+                return JSONResponse({"error": "forbidden"}, status_code=403)
+            return render(request, "error.html", status_code=403, title="No access",
+                          message="Your role doesn't allow this page. Ask an administrator if you need access.")
         return await call_next(request)
     if path.startswith("/api/"):
         header = request.headers.get("authorization", "")
-        if s.api_token and header.lower().startswith("bearer ") and auth.hmac.compare_digest(header[7:].strip(), s.api_token):
+        if (request.method == "GET" and s.api_token and header.lower().startswith("bearer ")
+                and auth.hmac.compare_digest(header[7:].strip(), s.api_token)):
             return await call_next(request)
         return JSONResponse({"error": "authentication required"}, status_code=401)
     target = path + (("?" + request.url.query) if request.url.query else "")
@@ -82,22 +101,23 @@ def _range(request: Request) -> tuple[str, object]:
 @app.get("/", response_class=HTMLResponse)
 def overview(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
-    rows = stats.domain_table(db, since)
+    scope = access.domain_scope(request, db)
+    rows = stats.domain_table(db, since, scope)
     grouped = request.query_params.get("group") == "customer"
     return render(
         request,
         "overview.html",
         range=rkey,
-        totals=stats.totals(db, since),
-        chart=volume_chart(stats.daily_series(db, since)),
-        tls_total=stats.tls_totals(db, since),
+        totals=stats.totals(db, since, scope),
+        chart=volume_chart(stats.daily_series(db, since, scope)),
+        tls_total=stats.tls_totals(db, since, scope),
         tls=stats.tls_by_domain(db, since),
         rows=rows,
         groups=stats.customer_groups(db, rows) if grouped else None,
         grouped=grouped,
         has_customers=db.scalar(select(func.count(Customer.id))) > 0,
         welcome=request.query_params.get("welcome") == "1",
-        last_incoming=db.scalar(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(1)),
+        last_incoming=db.scalar(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(1)) if scope is None else None,
     )
 
 
@@ -106,6 +126,7 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
     dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
     if dom is None:
         raise HTTPException(404, "Unknown domain")
+    access.check_domain_allowed(request, db, dom)
     rkey, since = _range(request)
     ids = [dom.id]
     latest = db.scalar(select(Report).where(Report.domain_id == dom.id).order_by(Report.date_end.desc()).limit(1))
@@ -134,6 +155,7 @@ def report_detail(rid: int, request: Request, db: Session = Depends(get_db)):
     rep = db.get(Report, rid)
     if rep is None:
         raise HTTPException(404, "Unknown report")
+    access.check_domain_allowed(request, db, rep.domain)
     records = sorted(rep.records, key=lambda r: -r.count)
     return render(request, "report.html", report=rep, records=records)
 
@@ -284,6 +306,7 @@ def api_check(domain: str):
 @app.get("/api/domains")
 def api_domains(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
+    scope = access.domain_scope(request, db)
     tls = stats.tls_by_domain(db, since)
     return {
         "range": rkey,
@@ -296,7 +319,7 @@ def api_domains(request: Request, db: Session = Depends(get_db)):
                 **r.totals.as_dict(),
                 "tls": tls.get(r.domain.id, stats.TlsTotals()).as_dict(),
             }
-            for r in stats.domain_table(db, since)
+            for r in stats.domain_table(db, since, scope)
         ],
     }
 
@@ -306,6 +329,7 @@ def api_domain(name: str, request: Request, db: Session = Depends(get_db)):
     dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
     if dom is None:
         raise HTTPException(404)
+    access.check_domain_allowed(request, db, dom)
     rkey, since = _range(request)
     ids = [dom.id]
     return {
@@ -332,7 +356,7 @@ def api_domain(name: str, request: Request, db: Session = Depends(get_db)):
 @app.get("/api/customers")
 def api_customers(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
-    rows = stats.domain_table(db, since)
+    rows = stats.domain_table(db, since, access.domain_scope(request, db))
     return {
         "range": rkey,
         "customers": [
@@ -352,7 +376,10 @@ def healthz(db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-from . import routes_admin, routes_customers  # noqa: E402
+from . import integrations, routes_admin, routes_customers, routes_users, saml  # noqa: E402
 
 app.include_router(routes_admin.router)
 app.include_router(routes_customers.router)
+app.include_router(routes_users.router)
+app.include_router(saml.router)
+app.include_router(integrations.router)

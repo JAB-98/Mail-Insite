@@ -136,14 +136,32 @@ def _install_from_live(hostname: str) -> bool:
     return True
 
 
-def issue_letsencrypt(hostname: str, email: str, staging: bool = False) -> tuple[bool, str]:
-    """Request a certificate with the HTTP-01 challenge (served by the web app on port 80)."""
+CF_CREDENTIALS = LE_DIR / "cloudflare.ini"
+
+
+def write_cloudflare_credentials(token: str) -> Path:
+    """certbot-dns-cloudflare reads the API token from a private ini file."""
+    _atomic_write(CF_CREDENTIALS, f"dns_cloudflare_api_token = {token}\n".encode(), 0o600)
+    return CF_CREDENTIALS
+
+
+def issue_letsencrypt(hostname: str, email: str, staging: bool = False, challenge: str = "http-01",
+                      cloudflare_token: str = "") -> tuple[bool, str]:
+    """Request a certificate with HTTP-01 (served by the web app on port 80) or DNS-01 through Cloudflare."""
     if not shutil.which("certbot"):
         return False, "certbot is not installed in this container."
     if not hostname or not email:
         return False, "Set the SMTP host name and a contact email first."
-    ACME_WEBROOT.mkdir(parents=True, exist_ok=True)
-    cmd = ["certbot", "certonly", "--webroot", "-w", str(ACME_WEBROOT), "-d", hostname,
+    if challenge == "dns-cloudflare":
+        if not cloudflare_token:
+            return False, "DNS validation through Cloudflare needs a Cloudflare API token (Settings, Integrations)."
+        creds = write_cloudflare_credentials(cloudflare_token)
+        how = ["--authenticator", "dns-cloudflare", "--dns-cloudflare-credentials", str(creds),
+               "--dns-cloudflare-propagation-seconds", "30"]
+    else:
+        ACME_WEBROOT.mkdir(parents=True, exist_ok=True)
+        how = ["--webroot", "-w", str(ACME_WEBROOT)]
+    cmd = ["certbot", "certonly", *how, "-d", hostname,
            "--email", email, "--agree-tos", "--non-interactive", "--keep-until-expiring",
            "--cert-name", hostname, *_certbot_args()]
     if staging:
@@ -159,9 +177,11 @@ def issue_letsencrypt(hostname: str, email: str, staging: bool = False) -> tuple
     return True, out[-4000:]
 
 
-def renew_letsencrypt(hostname: str) -> tuple[bool, str]:
+def renew_letsencrypt(hostname: str, cloudflare_token: str = "") -> tuple[bool, str]:
     if not shutil.which("certbot") or not (LE_DIR / "renewal").exists():
         return False, "No Let's Encrypt certificate to renew."
+    if cloudflare_token:
+        write_cloudflare_credentials(cloudflare_token)  # keep the renewal credentials current
     proc = subprocess.run(["certbot", "renew", "--non-interactive", *_certbot_args()],
                           capture_output=True, text=True, timeout=600)
     changed = _install_from_live(hostname)

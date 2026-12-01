@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Import from IT Glue · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/customers">Customers</a></div><h1>Import customers from IT Glue</h1>
+  <div class="sub">Pick organisations. The next page shows the domains from each one's Domain Tracker before anything is saved.</div></div></div>
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
+{% if error %}<div class="alert bad" role="alert">{{ error }} {% if me and me.has_role('admin') %}<a href="/settings#integrations">Integration settings</a>{% endif %}</div>{% endif %}
+{% if orgs %}
+<form class="card stack" method="post" action="/integrations/itglue/preview">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <input type="search" id="org-filter" placeholder="Filter {{ orgs|length }} organisations" aria-label="Filter organisations" style="flex:1;min-width:200px;margin:0">
+    <label class="check" style="margin:0"><input type="checkbox" id="hide-linked" checked> <span>Hide already imported</span></label>
+    <button type="button" id="pick-visible">Select shown</button>
+  </div>
+  <div class="pick-list">
+  {% for o in orgs %}
+    {% set c = linked.get(o.id) %}
+    <label class="check org" data-name="{{ o.name|lower }}" data-linked="{{ 1 if c else 0 }}" {{ 'hidden' if c }}>
+      <input type="checkbox" name="org_ids" value="{{ o.id }}">
+      <span>{{ o.name }}
+        <small>{{ [o.org_type, o.status]|select|join(' · ') }}{% if c %} · Imported as <a href="/customers/{{ c.id }}">{{ c.name }}</a>{% endif %}</small></span>
+    </label>
+  {% endfor %}
+  </div>
+  <div style="margin-top:12px"><button class="primary">Preview domains</button> <span class="muted" id="pick-count"></span></div>
+</form>
+<script>
+(() => {
+  const q = document.getElementById("org-filter"), hide = document.getElementById("hide-linked");
+  const rows = [...document.querySelectorAll("label.org")], count = document.getElementById("pick-count");
+  const apply = () => {
+    const t = q.value.trim().toLowerCase();
+    rows.forEach(r => { r.hidden = (t && !r.dataset.name.includes(t)) || (hide.checked && r.dataset.linked === "1"); });
+  };
+  const tally = () => { const n = rows.filter(r => r.querySelector("input").checked).length; count.textContent = n ? n + " selected" : ""; };
+  q.addEventListener("input", apply); hide.addEventListener("change", apply);
+  document.getElementById("pick-visible").addEventListener("click", () => { rows.forEach(r => { if (!r.hidden) r.querySelector("input").checked = true; }); tally(); });
+  rows.forEach(r => r.querySelector("input").addEventListener("change", tally));
+})();
+</script>
+{% elif not error %}
+<div class="card"><div class="empty">IT Glue returned no organisations for this API key.</div></div>
+{% endif %}
+{% endblock %}

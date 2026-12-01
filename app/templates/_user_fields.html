@@ -1,0 +1,17 @@
+{% macro user_fields(u, customers, roles, creating=False) -%}
+{% if creating %}<label>Username <small>For SSO users, use the email address your identity provider sends.</small><input type="text" name="username" required maxlength="200" autocomplete="off"></label>{% endif %}
+<label>Display name <small>Optional</small><input type="text" name="display_name" value="{{ u.display_name or '' if u else '' }}" maxlength="200"></label>
+<label>Email <small>Optional</small><input type="email" name="email" value="{{ u.email or '' if u else '' }}" maxlength="300"></label>
+<label>Role
+  <select name="role">
+    {% for r in roles %}<option value="{{ r }}" {{ 'selected' if (u and u.role == r) or (not u and r == 'viewer') }}>{{ r|capitalize }}</option>{% endfor %}
+  </select>
+  <small>Viewer: sees statistics and DNS guides. Editor: also adds customers and domains, imports from IT Glue and publishes DNS through Cloudflare. Admin: also manages users and settings.</small></label>
+<label class="check"><input type="checkbox" name="all_customers" {{ 'checked' if not u or u.all_customers }} onchange="this.form.querySelector('.cust-pick').hidden = this.checked"> <span>Can see every customer<small>Untick to limit this user to the customers chosen below.</small></span></label>
+<fieldset class="cust-pick" {{ 'hidden' if not u or u.all_customers }} style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 14px">
+  <legend class="muted" style="font-size:12px">Customers this user can see</legend>
+  {% set mine = u.customers|map(attribute='id')|list if u else [] %}
+  {% for c in customers %}<label class="check" style="margin:0 0 6px"><input type="checkbox" name="customer_ids" value="{{ c.id }}" {{ 'checked' if c.id in mine }}> <span>{{ c.name }}</span></label>
+  {% else %}<p class="muted" style="margin:0">No customers yet.</p>{% endfor %}
+</fieldset>
+{%- endmacro %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_forms.html" import errors_box %}
+{% block title %}My account · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>My account</h1><div class="sub">{{ me.label }}</div></div></div>
+{% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
+{{ errors_box(errors) }}
+<div class="grid2">
+  <div class="card">
+    <h2>Access</h2>
+    <dl class="kv">
+      <dt>Username</dt><dd>{{ me.username }}</dd>
+      {% if me.email %}<dt>Email</dt><dd>{{ me.email }}</dd>{% endif %}
+      <dt>Role</dt><dd>{{ me.role|capitalize }}</dd>
+      <dt>Customers</dt><dd>{% if me.all_customers %}All{% else %}{{ me.customers|map(attribute='name')|join(', ') or 'None yet. Ask an admin.' }}{% endif %}</dd>
+      <dt>Sign-in</dt><dd>{{ 'SSO' if me.source == 'saml' else 'Local password' }}</dd>
+    </dl>
+  </div>
+  {% if me.source == 'local' or me.password_hash %}
+  <form class="card stack" method="post" action="/account/password">
+    <h2>Change password</h2>
+    {% if me.password_hash %}<label>Current password<input type="password" name="current" required autocomplete="current-password"></label>{% endif %}
+    <label>New password<input type="password" name="new" minlength="10" required autocomplete="new-password"></label>
+    <label>Repeat new password<input type="password" name="new2" minlength="10" required autocomplete="new-password"></label>
+    <button class="primary">Change password</button>
+  </form>
+  {% else %}
+  <div class="card"><h2>Password</h2><p class="muted" style="margin:0">You sign in with SSO, so there is no password to manage here.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

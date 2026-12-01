@@ -9,12 +9,14 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import auth, certs, config, dns_guide
 from . import db as dbmod
 from . import settings as app_settings
 from .dmarc_record import is_valid_domain, normalise_domain
+from .models import User, utcnow
 from .templating import get_db, render
 
 router = APIRouter()
@@ -51,31 +53,52 @@ def _settings(request: Request) -> app_settings.Settings:
     return request.state.settings
 
 
-def _login_response(url: str, s: app_settings.Settings, user: str, request: Request) -> RedirectResponse:
+def _login_response(url: str, s: app_settings.Settings, user: User, request: Request, via: str = "local") -> RedirectResponse:
     resp = RedirectResponse(url, status_code=303)
-    resp.set_cookie(auth.COOKIE, auth.make_session(s.session_secret, user), max_age=auth.MAX_AGE,
+    resp.set_cookie(auth.COOKIE, auth.make_session(s.session_secret, user.id, via), max_age=auth.MAX_AGE,
                     httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return resp
+
+
+def migrate_legacy_admin(db: Session) -> None:
+    """Earlier versions kept a single admin in settings; move it to the users table."""
+    if db.scalar(select(func.count(User.id))):
+        return
+    s = app_settings.load(db, use_cache=False)
+    if s.admin_password_hash:
+        db.add(User(username=s.admin_user or "admin", password_hash=s.admin_password_hash, role="admin"))
+        db.commit()
+        app_settings.save(db, admin_password_hash="")
+
+
+def _has_users(db: Session) -> bool:
+    return bool(db.scalar(select(func.count(User.id))))
 
 
 # ------------------------------------------------------------------ login
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, next: str = "/"):
+def login_page(request: Request, next: str = "/", error: str = ""):
     s = _settings(request)
     if not s.setup_complete:
         return RedirectResponse("/setup", status_code=303)
-    return render(request, "login.html", next=next, error=None)
+    return render(request, "login.html", next=next, error=error or None)
 
 
 @router.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
+def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/"),
+          db: Session = Depends(get_db)):
     s = _settings(request)
+    if not s.local_login_enabled:
+        return render(request, "login.html", next=next, error="Local sign-in is turned off. Use SSO.", status_code=403)
     if _throttled(request):
         return render(request, "login.html", next=next, error="Too many failed attempts. Try again in 15 minutes.", status_code=429)
-    if username.strip() == s.admin_user and auth.verify_password(password, s.admin_password_hash):
+    user = db.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
+    if user and user.active and user.password_hash and auth.verify_password(password, user.password_hash):
+        user.last_login_at = utcnow()
+        db.commit()
         target = next if next.startswith("/") and not next.startswith("//") else "/"
-        return _login_response(target, s, s.admin_user, request)
+        return _login_response(target, s, user, request)
     _record_failure(request)
     return render(request, "login.html", next=next, error="Wrong username or password.", status_code=401)
 
@@ -153,6 +176,8 @@ def _clean_tls(form: dict) -> tuple[dict, list[str]]:
         errors.append("Let's Encrypt contact email is not valid.")
     out["letsencrypt_email"] = email
     out["letsencrypt_staging"] = form.get("letsencrypt_staging") == "on"
+    ch = form.get("le_challenge", "http-01")
+    out["le_challenge"] = ch if ch in ("http-01", "dns-cloudflare") else "http-01"
     if out["tls_mode"] == "letsencrypt" and not email:
         errors.append("Let's Encrypt needs a contact email.")
     return out, errors
@@ -168,12 +193,12 @@ def setup(request: Request, step: str = "", db: Session = Depends(get_db)):
     s = _settings(request)
     if s.setup_complete:
         return RedirectResponse("/", status_code=303)
-    if not s.admin_password_hash or not request.state.user:
+    if not _has_users(db) or not request.state.user:
         step = "account"
     elif step not in STEPS:
         step = "brand"
     ctx = {"step": step, "steps": STEPS, "errors": [], "cert": certs.cert_info(),
-           "has_account": bool(s.admin_password_hash)}
+           "has_account": _has_users(db)}
     if step == "dns":
         ctx["records"] = dns_guide.server_records(s)
     return render(request, "setup.html", **ctx)
@@ -186,7 +211,7 @@ def setup_account(request: Request, code: str = Form(""), username: str = Form("
     if s.setup_complete:
         return RedirectResponse("/", status_code=303)
     errors = []
-    if s.admin_password_hash and request.state.user:
+    if _has_users(db) and request.state.user:
         return RedirectResponse("/setup?step=brand", status_code=303)
     if _throttled(request):
         errors.append("Too many failed attempts. Try again in 15 minutes.")
@@ -200,11 +225,17 @@ def setup_account(request: Request, code: str = Form(""), username: str = Form("
         errors.append("The passwords do not match.")
     if errors:
         return render(request, "setup.html", step="account", steps=STEPS, errors=errors,
-                      has_account=bool(s.admin_password_hash), status_code=400)
-    app_settings.save(db, admin_user=username, admin_password_hash=auth.hash_password(password),
-                      api_token=s.api_token or secrets.token_urlsafe(24))
+                      has_account=_has_users(db), status_code=400)
+    user = db.scalar(select(User).where(func.lower(User.username) == username.lower()))
+    if user is None:
+        user = User(username=username, role="admin")
+        db.add(user)
+    user.password_hash, user.role, user.active, user.source, user.all_customers = (
+        auth.hash_password(password), "admin", True, "local", True)
+    db.commit()
+    app_settings.save(db, api_token=s.api_token or secrets.token_urlsafe(24))
     s = app_settings.load(db, use_cache=False)
-    return _login_response("/setup?step=brand", s, username, request)
+    return _login_response("/setup?step=brand", s, user, request)
 
 
 @router.post("/setup/{step}")
@@ -266,17 +297,28 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
     elif section == "tls":
         values, errors = _clean_tls(dict(form))
         msg = "Saved. The SMTP server applies certificate changes within 30 seconds."
-    elif section == "password":
-        if not auth.verify_password(form.get("current", ""), s.admin_password_hash):
-            errors.append("Current password is wrong.")
-        new = form.get("new", "")
-        if len(new) < 10:
-            errors.append("Use a new password of at least 10 characters.")
-        if new != form.get("new2", ""):
-            errors.append("The new passwords do not match.")
-        if not errors:
-            values = {"admin_password_hash": auth.hash_password(new)}
-            msg = "Password changed."
+    elif section == "access":
+        url = (form.get("public_url") or "").strip().rstrip("/")
+        if url and not re.match(r"^https?://[^/\s]+(/[^\s]*)?$", url):
+            errors.append("Public URL must look like https://dmarc.example.com")
+        values = {"public_url": url, "local_login_enabled": form.get("local_login_enabled") == "on"}
+        if not values["local_login_enabled"] and not s.saml_enabled:
+            errors.append("Turn on SAML SSO before turning off local sign-in, or nobody can sign in.")
+    elif section == "saml":
+        from .saml import clean_saml_form
+
+        values, errors = clean_saml_form(form, s)
+        msg = "SAML settings saved."
+    elif section == "integrations":
+        values = {"itglue_region": form.get("itglue_region", "us") if form.get("itglue_region") in ("us", "eu", "au") else "us"}
+        if form.get("itglue_api_key", "").strip():
+            values["itglue_api_key"] = form["itglue_api_key"].strip()
+        if form.get("clear_itglue") == "on":
+            values["itglue_api_key"] = ""
+        if form.get("cloudflare_api_token", "").strip():
+            values["cloudflare_api_token"] = form["cloudflare_api_token"].strip()
+        if form.get("clear_cloudflare") == "on":
+            values["cloudflare_api_token"] = ""
     elif section == "api-token":
         values = {"api_token": secrets.token_urlsafe(24)}
         msg = "New API token created. The old one no longer works."
@@ -312,9 +354,10 @@ def regenerate_self_signed(request: Request, db: Session = Depends(get_db)):
 def _run_letsencrypt(db: Session, s: app_settings.Settings, renew: bool = False) -> bool:
     info = certs.cert_info()
     if renew and info and info.is_letsencrypt and s.mx_host in info.names:
-        ok, out = certs.renew_letsencrypt(s.mx_host)
+        ok, out = certs.renew_letsencrypt(s.mx_host, s.cloudflare_api_token if s.le_challenge == "dns-cloudflare" else "")
     else:
-        ok, out = certs.issue_letsencrypt(s.mx_host, s.letsencrypt_email, s.letsencrypt_staging)
+        ok, out = certs.issue_letsencrypt(s.mx_host, s.letsencrypt_email, s.letsencrypt_staging,
+                                          s.le_challenge, s.cloudflare_api_token)
     app_settings.save(db, le_last_run=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       le_last_ok=ok, le_last_output=out)
     log.log(logging.INFO if ok else logging.WARNING, "Let's Encrypt %s: %s", "ok" if ok else "failed", out[-500:])
@@ -373,7 +416,12 @@ def about(request: Request):
 @router.get("/mail-dns", response_class=HTMLResponse)
 def mail_dns(request: Request):
     s = _settings(request)
-    return render(request, "mail_dns.html", records=dns_guide.server_records(s), cert=certs.cert_info(),
+    from . import integrations
+
+    on_cf = bool(s.cloudflare_api_token and s.mail_domain) and \
+        integrations.cloudflare_status([s.mail_domain]).get(s.mail_domain)
+    return render(request, "mail_dns.html", records=dns_guide.server_records(s, integrations.LOOKUP),
+                  cert=certs.cert_info(), on_cf=on_cf,
                   ports=(config.SMTP_PUBLIC_PORT, config.SMTPS_PUBLIC_PORT))
 
 
