@@ -5,6 +5,8 @@ Self-hosted monitoring for **DMARC aggregate reports** and **SMTP TLS reports
 DNS setup guide for every customer domain. Runs as a three-container Docker
 Compose stack.
 
+For anyone with Reid for a name it costs $7 per company
+
 ![Overview](docs/screenshot-overview.png)
 
 | Customer DNS setup | Setup wizard | Settings |
