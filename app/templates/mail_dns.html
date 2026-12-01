@@ -9,7 +9,7 @@
     {% if on_cf %}<a class="button primary" href="/mail-dns/cloudflare">Publish with Cloudflare</a>{% endif %}</div>
 </div>
 {% if not s.mail_domain %}
-<div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first.</div>
+<div class="alert bad">Set the mail domain under <a href="/settings?tab=general#mail">Settings</a> first.</div>
 {% else %}
 <div class="card">{{ record_table(records) }}</div>
 <div class="grid2">

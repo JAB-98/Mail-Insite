@@ -14,7 +14,7 @@
 {% block content %}
 <div class="head"><div><h1>Alerts</h1>
   <div class="sub">Checked every 15 minutes; every domain's DNS is checked every {{ s.dns_check_hours }} hours.
-    {% if not s.alerts_enabled %}Email and Autotask are off: turn them on in <a href="/settings#alerts">Settings</a>.{% endif %}</div></div>
+    {% if not s.alerts_enabled %}Email and Autotask are off: turn them on in <a href="/settings?tab=alerts#alerts">Settings</a>.{% endif %}</div></div>
   {% if me and me.has_role('editor') and me.all_customers %}
   <div class="actions"><form method="post" action="/alerts/run"><button>Run checks now</button></form>
     <form method="post" action="/alerts/run-dns"><button>Check all DNS now</button></form></div>

@@ -221,3 +221,5 @@ form.stack input[type=number] { display: block; width: 100%; margin-top: 4px; }
 .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--fail); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600; }
 .tunnel-status { margin: 0 0 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sev-critical { color: var(--bad-ink); font-weight: 600; }
+.settings-tabs { overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.settings-tabs a:last-child { margin-left: auto; }

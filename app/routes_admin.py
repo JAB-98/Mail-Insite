@@ -465,7 +465,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     s = app_settings.load(db, use_cache=False)
     request.state.settings = s
     return render(request, "settings.html", cert=certs.cert_info(), msg=request.query_params.get("msg"),
-                  errors=[], section=request.query_params.get("section", ""), tunnel=_tunnel_status(),
+                  errors=[], section=request.query_params.get("section", ""), tab=request.query_params.get("tab", ""),
+                  tunnel=_tunnel_status(),
                   upd=_update_info(s), secret_dates=app_settings.secret_dates(db))
 
 
@@ -508,6 +509,10 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
             values["cloudflare_api_token"] = form["cloudflare_api_token"].strip()
         if form.get("clear_cloudflare") == "on":
             values["cloudflare_api_token"] = ""
+        if form.get("cloudflare_zone_token", "").strip():
+            values["cloudflare_zone_token"] = form["cloudflare_zone_token"].strip()
+        if form.get("clear_cloudflare_zone") == "on":
+            values["cloudflare_zone_token"] = ""
     elif section == "alerts":
         values, errors = _clean_alerts(form)
         msg = "Alert settings saved."
@@ -577,10 +582,10 @@ def regenerate_self_signed(request: Request, db: Session = Depends(get_db)):
 def _run_letsencrypt(db: Session, s: app_settings.Settings, renew: bool = False) -> bool:
     info = certs.cert_info()
     if renew and info and info.is_letsencrypt and s.mx_host in info.names:
-        ok, out = certs.renew_letsencrypt(s.mx_host, s.cloudflare_api_token if s.le_challenge == "dns-cloudflare" else "")
+        ok, out = certs.renew_letsencrypt(s.mx_host, app_settings.zone_token(s) if s.le_challenge == "dns-cloudflare" else "")
     else:
         ok, out = certs.issue_letsencrypt(s.mx_host, s.letsencrypt_email, s.letsencrypt_staging,
-                                          s.le_challenge, s.cloudflare_api_token)
+                                          s.le_challenge, app_settings.zone_token(s))
     app_settings.save(db, le_last_run=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       le_last_ok=ok, le_last_output=out)
     log.log(logging.INFO if ok else logging.WARNING, "Let's Encrypt %s: %s", "ok" if ok else "failed", out[-500:])
@@ -641,7 +646,7 @@ def mail_dns(request: Request):
     s = _settings(request)
     from . import integrations
 
-    on_cf = bool(s.cloudflare_api_token and s.mail_domain) and \
+    on_cf = bool(app_settings.zone_token(s) and s.mail_domain) and \
         integrations.cloudflare_status([s.mail_domain]).get(s.mail_domain)
     return render(request, "mail_dns.html", records=dns_guide.server_records(s, integrations.LOOKUP),
                   cert=certs.cert_info(), on_cf=on_cf,

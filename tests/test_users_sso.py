@@ -8,7 +8,7 @@ from urllib.parse import unquote
 import httpx
 import pytest
 from conftest import PASSWORD, add_user, login
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app import settings
 from app.models import Customer, Domain, User
@@ -388,6 +388,39 @@ def test_cloudflare_customer_publish(db, client, monkeypatch, two_customers):
     created = [b for (m, p), b in writes.items() if m == "POST"]
     assert {b["name"] for b in created} == {"_smtp._tls.acme.example", "acme.example._report._dmarc.reports.example.net"}
     assert ("POST", "/zones/z-ours/dns_records") in writes  # delegation record goes in our zone
+
+
+def test_cloudflare_zone_token_for_delegated_reporting(db, client, monkeypatch, two_customers):
+    """Records in our own zone use the zone token; customer records use the customer default."""
+    from app import integrations
+
+    a, _ = two_customers
+    monkeypatch.setattr(integrations, "LOOKUP", _lookup({("acme.example", "NS"): ["x.ns.cloudflare.com"]}))
+    cf = FakeCloudflare({"acme.example": "z-acme", "reports.example.net": "z-ours"})
+    seen = []
+
+    def handler(req):
+        if req.method == "POST":
+            seen.append((json.loads(req.content)["name"], req.headers["authorization"]))
+        return cf(req)
+
+    monkeypatch.setattr(integrations, "CLOUDFLARE_TRANSPORT", httpx.MockTransport(handler))
+    r = client.post("/settings/integrations", data={"cloudflare_api_token": "customer-default",
+                                                     "cloudflare_zone_token": "our-zone"}, follow_redirects=False)
+    assert r.status_code == 303
+    s = settings.load(db, use_cache=False)
+    assert s.cloudflare_zone_token == "our-zone" and settings.zone_token(s) == "our-zone"
+    raw = db.execute(text("SELECT value FROM settings WHERE key = 'cloudflare_zone_token'")).scalar()
+    assert "our-zone" not in str(raw)  # encrypted at rest
+    page = client.get("/settings?tab=integrations").text
+    assert "Your zone token (reports.example.net)" in page and "Customer default token" in page and "our-zone" not in page
+    client.post(f"/integrations/cloudflare/customers/{a.id}?domain=acme.example",
+                data={"pick": ["TXT|_dmarc.acme.example", "TXT|acme.example._report._dmarc.reports.example.net"]})
+    assert dict(seen) == {"_dmarc.acme.example": "Bearer customer-default",
+                          "acme.example._report._dmarc.reports.example.net": "Bearer our-zone"}
+    # without a zone token the default is used for both
+    client.post("/settings/integrations", data={"clear_cloudflare_zone": "on"})
+    assert settings.zone_token(settings.load(db, use_cache=False)) == "customer-default"
 
 
 def test_cloudflare_only_picked_records_and_viewer_blocked(db, client, monkeypatch, two_customers):

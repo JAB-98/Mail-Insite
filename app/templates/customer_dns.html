@@ -19,7 +19,7 @@
 </nav>
 {% if flash %}<div class="alert no-print" role="status">{{ flash }}</div>{% endif %}
 {% if not s.mail_domain %}
-<div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first; every record points at it.</div>
+<div class="alert bad">Set the mail domain under <a href="/settings?tab=general#mail">Settings</a> first; every record points at it.</div>
 {% endif %}
 
 {% set can_edit = me and me.has_role('editor') %}

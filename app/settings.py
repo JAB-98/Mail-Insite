@@ -64,7 +64,8 @@ class Settings:
     # Integrations
     itglue_api_key: str = ""
     itglue_region: str = "us"  # us | eu | au
-    cloudflare_api_token: str = ""
+    cloudflare_api_token: str = ""  # default token for customer zones
+    cloudflare_zone_token: str = ""  # token for your own zone (the mail domain): delegated reporting, MX, A
     # Built-in Cloudflare Tunnel connector
     tunnel_enabled: bool = False
     tunnel_token: str = ""
@@ -193,7 +194,8 @@ def env_defaults() -> Settings:
 
 _FIELD_NAMES = {f.name for f in fields(Settings)}
 # Stored encrypted with the key outside the database (app/secretbox.py)
-SECRET_FIELDS = ("session_secret", "saml_sp_key", "itglue_api_key", "cloudflare_api_token", "tunnel_token",
+SECRET_FIELDS = ("session_secret", "saml_sp_key", "itglue_api_key", "cloudflare_api_token", "cloudflare_zone_token",
+                 "tunnel_token",
                  "relay_password", "autotask_secret", "autotask_integration_code")
 # When each secret was last saved, for the rotation reminder in Settings
 SECRET_DATES_KEY = "secret_dates"
@@ -250,6 +252,11 @@ def save(db: Session, **values) -> None:
             row.value = dates
     db.commit()
     _cache = None
+
+
+def zone_token(s: Settings) -> str:
+    """Cloudflare token for records in your own zone (the mail domain); falls back to the default token."""
+    return s.cloudflare_zone_token or s.cloudflare_api_token
 
 
 def secret_dates(db: Session) -> dict:

@@ -120,7 +120,7 @@ def test_update_check_and_docker_notice(client, db, monkeypatch):
     assert "9.9.0" in r.headers["location"]
     s = app_settings.load(db, use_cache=False)
     assert s.update_latest_version == "9.9.0" and s.update_latest_message == "Add things"
-    page = client.get("/settings").text
+    page = client.get("/settings?tab=updates").text
     assert "Version 9.9.0 is available" in page and "docker compose pull" in page and "Update now" not in page
     # cached: no second request within 6 hours
     monkeypatch.setattr(updates, "HTTP_TRANSPORT", github("10.0.0"))
@@ -132,7 +132,7 @@ def test_update_now_on_lxc(client, db, monkeypatch, tmp_path):
     trust(monkeypatch, tmp_path)
     for name in ("REQUEST_FILE", "STATUS_FILE", "LOG_FILE"):
         monkeypatch.setattr(updates, name, tmp_path / getattr(updates, name).name)
-    assert "Update now" in client.get("/settings").text
+    assert "Update now" in client.get("/settings?tab=updates").text
     r = client.post("/settings/updates/install", follow_redirects=False)
     assert "Update%20started" in r.headers["location"]
     req = json.loads(updates.REQUEST_FILE.read_text())

@@ -6,12 +6,19 @@
 {%- if d %} Saved {{ d.date }}.{% if d.days > 180 %} <strong>Over 6 months old: consider rotating it.</strong>{% endif %}{% endif -%}
 {%- endmacro %}
 {% block content %}
+{% set TABS = [('general', 'Mail and certificate'), ('signin', 'Sign-in and SSO'), ('integrations', 'Integrations'), ('alerts', 'Alerts'), ('privacy', 'Privacy and API'), ('updates', 'Updates' ~ (' (new)' if upd.available else ''))] %}
+{% set TAB_OF = {'mail': 'general', 'brand': 'general', 'tls': 'general', 'access': 'signin', 'saml': 'signin',
+                 'integrations': 'integrations', 'tunnel': 'integrations', 'alerts': 'alerts', 'email': 'alerts',
+                 'autotask': 'alerts', 'privacy': 'privacy', 'api': 'privacy', 'api-token': 'privacy', 'updates': 'updates'} %}
+{% set tab = tab if (tab is defined and tab in TAB_OF.values()) else TAB_OF.get(section, 'general') %}
 <div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus sign-in, SSO and integrations.</div></div></div>
-<nav class="section-nav" aria-label="Settings sections">
-  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#privacy">Privacy</a><a href="#updates">Updates</a><a href="#api">API</a>
+<nav class="tabs settings-tabs" aria-label="Settings sections">
+  {% for key, label in TABS %}<a href="/settings?tab={{ key }}"{% if tab == key %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  <a href="/mail-dns">Mail server DNS</a>
 </nav>
 {% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
+{% if tab == "general" %}
 <div class="grid2">
   <div>
     <form class="card stack" id="mail" method="post" action="/settings/mail">
@@ -25,6 +32,52 @@
       {{ brand_fields(s) }}
       <button class="primary">Save</button>
     </form>
+  </div>
+  <div>
+    <div class="card" id="tls">
+      <h2>TLS certificate</h2>
+      <div class="cert">
+      {% if cert %}
+        <dl>
+          <dt>Name</dt><dd>{{ cert.names|join(', ') or cert.subject }}</dd>
+          <dt>Issuer</dt><dd>{% if cert.self_signed %}<span class="pill warn">Self-signed</span>{% elif cert.is_letsencrypt %}<span class="pill good">Let's Encrypt</span> {% endif %}<span class="muted">{{ cert.issuer }}</span></dd>
+          <dt>Expires</dt><dd class="{{ 'bad' if cert.days_left < 14 else '' }}">{{ cert.not_after.strftime('%Y-%m-%d') }} ({{ cert.days_left }} days)</dd>
+        </dl>
+      {% else %}<p class="muted">No certificate yet.</p>{% endif %}
+      </div>
+      <form class="stack" method="post" action="/settings/tls" style="margin-top:14px">
+        {{ tls_fields(s) }}
+        <button class="primary">Save</button>
+      </form>
+      <div class="actions" style="justify-content:flex-start;margin-top:12px">
+        <form method="post" action="/settings/tls/issue"><button {{ 'disabled' if s.tls_mode != 'letsencrypt' }}>Request / renew Let's Encrypt now</button></form>
+        <form method="post" action="/settings/tls/self-signed"><button>New self-signed certificate</button></form>
+      </div>
+      {% if s.le_last_run %}
+      <details style="margin-top:12px" {{ 'open' if not s.le_last_ok }}><summary>Last Let's Encrypt run: {{ s.le_last_run.replace('T', ' ') }} UTC, {{ 'succeeded' if s.le_last_ok else 'failed' }}</summary><pre class="log">{{ s.le_last_output }}</pre></details>
+      {% endif %}
+      <p class="muted" style="margin-bottom:0">Let's Encrypt certificates are checked twice a day and renewed 30 days before expiry. The SMTP server reloads the new certificate automatically.</p>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% if tab == "signin" %}
+<div class="grid2">
+  <div>
+    <form class="card stack" id="access" method="post" action="/settings/access">
+      <h2>Sign-in and users</h2>
+      <p class="muted" style="margin-top:0">Add people and set their role on the <a href="/users">Users</a> page. Change your own password under <a href="/account">My account</a>.</p>
+      <label>Public URL <small>The address people use to reach this app, such as https://dmarc.example.com. SAML needs it.</small>
+        <input type="url" name="public_url" value="{{ s.public_url }}" placeholder="https://dmarc.example.com"></label>
+      <label class="check"><input type="checkbox" name="local_login_enabled" {{ 'checked' if s.local_login_enabled }}> <span>Allow sign-in with a local username and password<small>Turn off to require SSO. Keep at least one way in.</small></span></label>
+      <label>Sign-in lasts (hours) <small>1 to 12. SSO sign-ins end sooner if the identity provider says so.</small>
+        <input type="number" name="session_hours" value="{{ s.session_hours }}" min="1" max="12"></label>
+      <label>Ask for the password again after (minutes) <small>Before Settings, Users and integration changes, when the last sign-in is older than this.</small>
+        <input type="number" name="reauth_minutes" value="{{ s.reauth_minutes }}" min="5" max="120"></label>
+      <button class="primary">Save</button>
+    </form>
+  </div>
+  <div>
     {% set base = s.public_url or (request.base_url|string).rstrip('/') %}
     <form class="card stack" id="saml" method="post" action="/settings/saml">
       <h2>SAML single sign-on</h2>
@@ -66,43 +119,11 @@
       <button class="primary">Save SSO settings</button>
     </form>
   </div>
+</div>
+{% endif %}
+{% if tab == "integrations" %}
+<div class="grid2">
   <div>
-    <div class="card" id="tls">
-      <h2>TLS certificate</h2>
-      <div class="cert">
-      {% if cert %}
-        <dl>
-          <dt>Name</dt><dd>{{ cert.names|join(', ') or cert.subject }}</dd>
-          <dt>Issuer</dt><dd>{% if cert.self_signed %}<span class="pill warn">Self-signed</span>{% elif cert.is_letsencrypt %}<span class="pill good">Let's Encrypt</span> {% endif %}<span class="muted">{{ cert.issuer }}</span></dd>
-          <dt>Expires</dt><dd class="{{ 'bad' if cert.days_left < 14 else '' }}">{{ cert.not_after.strftime('%Y-%m-%d') }} ({{ cert.days_left }} days)</dd>
-        </dl>
-      {% else %}<p class="muted">No certificate yet.</p>{% endif %}
-      </div>
-      <form class="stack" method="post" action="/settings/tls" style="margin-top:14px">
-        {{ tls_fields(s) }}
-        <button class="primary">Save</button>
-      </form>
-      <div class="actions" style="justify-content:flex-start;margin-top:12px">
-        <form method="post" action="/settings/tls/issue"><button {{ 'disabled' if s.tls_mode != 'letsencrypt' }}>Request / renew Let's Encrypt now</button></form>
-        <form method="post" action="/settings/tls/self-signed"><button>New self-signed certificate</button></form>
-      </div>
-      {% if s.le_last_run %}
-      <details style="margin-top:12px" {{ 'open' if not s.le_last_ok }}><summary>Last Let's Encrypt run: {{ s.le_last_run.replace('T', ' ') }} UTC, {{ 'succeeded' if s.le_last_ok else 'failed' }}</summary><pre class="log">{{ s.le_last_output }}</pre></details>
-      {% endif %}
-      <p class="muted" style="margin-bottom:0">Let's Encrypt certificates are checked twice a day and renewed 30 days before expiry. The SMTP server reloads the new certificate automatically.</p>
-    </div>
-    <form class="card stack" id="access" method="post" action="/settings/access">
-      <h2>Sign-in and users</h2>
-      <p class="muted" style="margin-top:0">Add people and set their role on the <a href="/users">Users</a> page. Change your own password under <a href="/account">My account</a>.</p>
-      <label>Public URL <small>The address people use to reach this app, such as https://dmarc.example.com. SAML needs it.</small>
-        <input type="url" name="public_url" value="{{ s.public_url }}" placeholder="https://dmarc.example.com"></label>
-      <label class="check"><input type="checkbox" name="local_login_enabled" {{ 'checked' if s.local_login_enabled }}> <span>Allow sign-in with a local username and password<small>Turn off to require SSO. Keep at least one way in.</small></span></label>
-      <label>Sign-in lasts (hours) <small>1 to 12. SSO sign-ins end sooner if the identity provider says so.</small>
-        <input type="number" name="session_hours" value="{{ s.session_hours }}" min="1" max="12"></label>
-      <label>Ask for the password again after (minutes) <small>Before Settings, Users and integration changes, when the last sign-in is older than this.</small>
-        <input type="number" name="reauth_minutes" value="{{ s.reauth_minutes }}" min="5" max="120"></label>
-      <button class="primary">Save</button>
-    </form>
     <form class="card stack" id="integrations" method="post" action="/settings/integrations">
       <h2>Integrations</h2>
       <h3 style="margin:0">IT Glue</h3>
@@ -114,95 +135,29 @@
         </select></label>
       {% if s.itglue_api_key %}<label class="check"><input type="checkbox" name="clear_itglue"> <span>Remove the saved key</span></label>{% endif %}
       <h3 style="margin:8px 0 0">Cloudflare</h3>
-      <label>API token <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_api_token')) if s.cloudflare_api_token else 'Create one with Zone, Zone, Read and Zone, DNS, Edit on the zones you manage. Customers can have their own token.' }}</small>
+      {% set zone = s.mail_domain or 'your mail domain' %}
+      <label>Your zone token ({{ zone }}) <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_zone_token')) if s.cloudflare_zone_token else 'Used only for records in your own zone: delegated reporting (' ~ ('<domain>._report._dmarc.' ~ zone) ~ ', which lets ' ~ zone ~ ' receive reports for customer domains), the mail server records, and the Let\'s Encrypt DNS check. Give it Zone, DNS, Edit on that one zone. Leave blank to use the customer default token.' }}</small>
+        <input type="password" name="cloudflare_zone_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_zone_token else '' }}"></label>
+      {% if s.cloudflare_zone_token %}<label class="check"><input type="checkbox" name="clear_cloudflare_zone"> <span>Remove your zone token</span></label>{% endif %}
+      <label>Customer default token <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_api_token')) if s.cloudflare_api_token else 'Used for customer zones (_dmarc and _smtp._tls records) when the customer has no token of their own. Give it Zone, Zone, Read and Zone, DNS, Edit on the customer zones you manage.' }}</small>
         <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_api_token else '' }}"></label>
-      {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the saved token</span></label>{% endif %}
+      {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the customer default token</span></label>{% endif %}
       <button class="primary">Save</button>
       {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a></p>{% endif %}
     </form>
+  </div>
+  <div>
     <form class="card stack" id="tunnel" method="post" action="/settings/tunnel">
       <h2>Cloudflare Tunnel</h2>
       {{ tunnel_fields(s, tunnel) }}
       <button class="primary">Save</button>
     </form>
-    <div class="card" id="api">
-      <h2>API access</h2>
-      <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-      {% if new_token %}
-      <div class="alert" role="status"><strong>Copy this token now.</strong> Only a hash is kept, so it can't be shown again.
-        <div class="rec-value" style="margin-top:6px"><span id="api-token" class="mono">{{ new_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></div>
-      {% elif s.api_token_hash %}
-      <p class="muted">A token is set{% if s.api_token_created_at %} (created {{ s.api_token_created_at[:10] }}){% endif %}. It can't be shown again; create a new one if it's lost.</p>
-      {% else %}<p class="muted">No token yet. The API is off for scripts until you create one.</p>{% endif %}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <form method="post" action="/settings/api-token"><button>{{ 'Create a new token' if s.api_token_hash else 'Create a token' }}</button></form>
-        {% if s.api_token_hash %}<form method="post" action="/settings/api-token"><input type="hidden" name="revoke" value="1"><button>Revoke token</button></form>{% endif %}
-      </div>
-    </div>
-    <form class="card stack" id="privacy" method="post" action="/settings/privacy">
-      <h2>Privacy</h2>
-      <label class="check"><input type="checkbox" name="store_raw_messages" {{ 'checked' if s.store_raw_messages }}> <span>Keep a copy of each received email<small>Off by default. Raw emails can contain personal information (Privacy Act 2020). Only the report data is needed; a copy only helps to debug or re-process a report. Copies are encrypted and only admins can download them.</small></span></label>
-      <label>Delete copies after (days) <small>1 to 30.</small><input type="number" name="raw_retention_days" value="{{ s.raw_retention_days }}" min="1" max="30"></label>
-      <p class="muted" style="margin:0;font-size:13px">Turning this off deletes every stored copy.</p>
-      <button class="primary">Save</button>
-    </form>
-    <form class="card" method="post" action="/settings/raw-messages/purge" onsubmit="return confirm('Delete every stored raw email now?')">
-      <h2>Delete stored emails</h2>
-      <p class="muted" style="margin-top:0">Removes every stored raw email now. Reports already imported are kept.</p>
-      <button>Delete all stored raw emails</button>
-    </form>
-    <div class="card" id="updates">
-      <h2>Updates</h2>
-      <dl class="kv">
-        <dt>Running</dt><dd class="mono">{{ upd.version }}{% if upd.commit %} ({{ upd.commit[:7] }}){% endif %}</dd>
-        <dt>Latest</dt><dd class="mono">{% if s.update_latest_version %}{{ s.update_latest_version }}{% if s.update_latest_commit %} ({{ s.update_latest_commit[:7] }}){% endif %}{% else %}not checked yet{% endif %}</dd>
-        {% if s.update_checked_at %}<dt>Checked</dt><dd>{{ s.update_checked_at.replace('T', ' ')[:16] }} UTC</dd>{% endif %}
-      </dl>
-      {% if s.update_error %}<p class="muted">Last check failed: {{ s.update_error }}</p>{% endif %}
-      {% if upd.available %}<div class="alert" role="status" style="margin:8px 0">{{ upd.available }}{% if s.update_latest_message %}<br><small>Latest change: {{ s.update_latest_message }}</small>{% endif %} <a href="https://github.com/{{ upd.repo }}/blob/main/CHANGELOG.md" rel="noopener">What's new</a></div>{% endif %}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
-        <form method="post" action="/settings/updates/check"><button>Check for updates</button></form>
-        {% if upd.can_update %}
-        <form method="post" action="/settings/updates/install" onsubmit="return confirm('Update now? The web app restarts for a few seconds at the end.')"><button class="{{ 'primary' if upd.available }}" {{ 'disabled' if upd.status.state in ('requested', 'running') }}>Update now</button></form>
-        {% endif %}
-      </div>
-      {% if upd.can_update %}
-      <form method="post" action="/settings/updates" class="stack">
-        <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only signed releases are installed, after their signature and SHA-256 are checked.</small></span></label>
-      </form>
-      {% if upd.status.state != 'idle' %}
-      <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ upd.status.at.replace('T', ' ')[:16] }} UTC</span>{% endif %}</p>
-      <details {{ 'open' if upd.status.state in ('requested', 'running', 'failed') }}><summary>Update log</summary><pre class="err" id="upd-log" style="max-height:260px;overflow:auto">{{ upd.status.log }}</pre></details>
-      {% if upd.status.state in ('requested', 'running') %}
-      <script>
-      (function poll(){
-        setTimeout(function(){
-          fetch('/settings/updates/status', {credentials: 'same-origin'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(st){
-            if (!st) { poll(); return; }
-            document.getElementById('upd-log').textContent = st.log || '';
-            var el = document.getElementById('upd-log'); el.scrollTop = el.scrollHeight;
-            if (st.state === 'ok' || st.state === 'failed') { location.href = '/settings?section=updates&msg=' + encodeURIComponent(st.state === 'ok' ? 'Update finished.' : 'Update failed. See the log.') + '#updates'; }
-            else { document.getElementById('upd-state').textContent = st.state === 'running' ? 'running' : 'starting'; poll(); }
-          }).catch(function(){ poll(); });  // the app restarts near the end
-        }, 3000);
-      })();
-      </script>
-      {% endif %}
-      {% endif %}
-      {% elif upd.method == 'lxc' %}
-      <p class="muted" style="margin-bottom:0">Updating from here needs a release signing key on this server, so downloads can be verified. None is installed yet. See <code>deploy/keys/README.md</code>; until then update from the command line.</p>
-      {% elif upd.method == 'docker' %}
-      <p class="muted" style="margin-bottom:4px">This is the Docker image. To update, on the Docker host run:</p>
-      <pre class="err">docker compose pull && docker compose up -d</pre>
-      {% else %}
-      <p class="muted" style="margin-bottom:0">Updating from here works on the Proxmox/LXC install. For this install, pull the new code and restart.</p>
-      {% endif %}
-    </div>
   </div>
 </div>
-<h2 class="section" id="alerts">Alerts</h2>
+{% endif %}
+{% if tab == "alerts" %}
 <div class="grid2">
-  <form class="card stack" method="post" action="/settings/alerts">
+  <form class="card stack" id="alerts" method="post" action="/settings/alerts">
     <h2>What to watch</h2>
     <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if s.alerts_enabled }}> <span>Send alerts<small>Checks run every 15 minutes. Alerts always show on the <a href="/alerts">Alerts</a> page; this turns on email and Autotask.</small></span></label>
     {% for key, label in ALERT_RULES.items() %}
@@ -273,4 +228,92 @@
     </form>
   </div>
 </div>
+{% endif %}
+{% if tab == "privacy" %}
+<div class="grid2">
+  <div>
+    <form class="card stack" id="privacy" method="post" action="/settings/privacy">
+      <h2>Privacy</h2>
+      <label class="check"><input type="checkbox" name="store_raw_messages" {{ 'checked' if s.store_raw_messages }}> <span>Keep a copy of each received email<small>Off by default. Raw emails can contain personal information (Privacy Act 2020). Only the report data is needed; a copy only helps to debug or re-process a report. Copies are encrypted and only admins can download them.</small></span></label>
+      <label>Delete copies after (days) <small>1 to 30.</small><input type="number" name="raw_retention_days" value="{{ s.raw_retention_days }}" min="1" max="30"></label>
+      <p class="muted" style="margin:0;font-size:13px">Turning this off deletes every stored copy.</p>
+      <button class="primary">Save</button>
+    </form>
+    <form class="card" method="post" action="/settings/raw-messages/purge" onsubmit="return confirm('Delete every stored raw email now?')">
+      <h2>Delete stored emails</h2>
+      <p class="muted" style="margin-top:0">Removes every stored raw email now. Reports already imported are kept.</p>
+      <button>Delete all stored raw emails</button>
+    </form>
+  </div>
+  <div>
+    <div class="card" id="api">
+      <h2>API access</h2>
+      <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+      {% if new_token %}
+      <div class="alert" role="status"><strong>Copy this token now.</strong> Only a hash is kept, so it can't be shown again.
+        <div class="rec-value" style="margin-top:6px"><span id="api-token" class="mono">{{ new_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></div>
+      {% elif s.api_token_hash %}
+      <p class="muted">A token is set{% if s.api_token_created_at %} (created {{ s.api_token_created_at[:10] }}){% endif %}. It can't be shown again; create a new one if it's lost.</p>
+      {% else %}<p class="muted">No token yet. The API is off for scripts until you create one.</p>{% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <form method="post" action="/settings/api-token"><button>{{ 'Create a new token' if s.api_token_hash else 'Create a token' }}</button></form>
+        {% if s.api_token_hash %}<form method="post" action="/settings/api-token"><input type="hidden" name="revoke" value="1"><button>Revoke token</button></form>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% if tab == "updates" %}
+<div class="grid2">
+  <div>
+    <div class="card" id="updates">
+      <h2>Updates</h2>
+      <dl class="kv">
+        <dt>Running</dt><dd class="mono">{{ upd.version }}{% if upd.commit %} ({{ upd.commit[:7] }}){% endif %}</dd>
+        <dt>Latest</dt><dd class="mono">{% if s.update_latest_version %}{{ s.update_latest_version }}{% if s.update_latest_commit %} ({{ s.update_latest_commit[:7] }}){% endif %}{% else %}not checked yet{% endif %}</dd>
+        {% if s.update_checked_at %}<dt>Checked</dt><dd>{{ s.update_checked_at.replace('T', ' ')[:16] }} UTC</dd>{% endif %}
+      </dl>
+      {% if s.update_error %}<p class="muted">Last check failed: {{ s.update_error }}</p>{% endif %}
+      {% if upd.available %}<div class="alert" role="status" style="margin:8px 0">{{ upd.available }}{% if s.update_latest_message %}<br><small>Latest change: {{ s.update_latest_message }}</small>{% endif %} <a href="https://github.com/{{ upd.repo }}/blob/main/CHANGELOG.md" rel="noopener">What's new</a></div>{% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+        <form method="post" action="/settings/updates/check"><button>Check for updates</button></form>
+        {% if upd.can_update %}
+        <form method="post" action="/settings/updates/install" onsubmit="return confirm('Update now? The web app restarts for a few seconds at the end.')"><button class="{{ 'primary' if upd.available }}" {{ 'disabled' if upd.status.state in ('requested', 'running') }}>Update now</button></form>
+        {% endif %}
+      </div>
+      {% if upd.can_update %}
+      <form method="post" action="/settings/updates" class="stack">
+        <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only signed releases are installed, after their signature and SHA-256 are checked.</small></span></label>
+      </form>
+      {% if upd.status.state != 'idle' %}
+      <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ upd.status.at.replace('T', ' ')[:16] }} UTC</span>{% endif %}</p>
+      <details {{ 'open' if upd.status.state in ('requested', 'running', 'failed') }}><summary>Update log</summary><pre class="err" id="upd-log" style="max-height:260px;overflow:auto">{{ upd.status.log }}</pre></details>
+      {% if upd.status.state in ('requested', 'running') %}
+      <script>
+      (function poll(){
+        setTimeout(function(){
+          fetch('/settings/updates/status', {credentials: 'same-origin'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(st){
+            if (!st) { poll(); return; }
+            document.getElementById('upd-log').textContent = st.log || '';
+            var el = document.getElementById('upd-log'); el.scrollTop = el.scrollHeight;
+            if (st.state === 'ok' || st.state === 'failed') { location.href = '/settings?section=updates&msg=' + encodeURIComponent(st.state === 'ok' ? 'Update finished.' : 'Update failed. See the log.') + '#updates'; }
+            else { document.getElementById('upd-state').textContent = st.state === 'running' ? 'running' : 'starting'; poll(); }
+          }).catch(function(){ poll(); });  // the app restarts near the end
+        }, 3000);
+      })();
+      </script>
+      {% endif %}
+      {% endif %}
+      {% elif upd.method == 'lxc' %}
+      <p class="muted" style="margin-bottom:0">Updating from here needs a release signing key on this server, so downloads can be verified. None is installed yet. See <code>deploy/keys/README.md</code>; until then update from the command line.</p>
+      {% elif upd.method == 'docker' %}
+      <p class="muted" style="margin-bottom:4px">This is the Docker image. To update, on the Docker host run:</p>
+      <pre class="err">docker compose pull && docker compose up -d</pre>
+      {% else %}
+      <p class="muted" style="margin-bottom:0">Updating from here works on the Proxmox/LXC install. For this install, pull the new code and restart.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

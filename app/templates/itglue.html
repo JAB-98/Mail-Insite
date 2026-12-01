@@ -4,7 +4,7 @@
 <div class="head"><div><div class="sub"><a href="/customers">Customers</a></div><h1>Import customers from IT Glue</h1>
   <div class="sub">Pick organisations. The next page shows the domains from each one's Domain Tracker before anything is saved.</div></div></div>
 {% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
-{% if error %}<div class="alert bad" role="alert">{{ error }} {% if me and me.has_role('admin') %}<a href="/settings#integrations">Integration settings</a>{% endif %}</div>{% endif %}
+{% if error %}<div class="alert bad" role="alert">{{ error }} {% if me and me.has_role('admin') %}<a href="/settings?tab=integrations#integrations">Integration settings</a>{% endif %}</div>{% endif %}
 {% if orgs %}
 <form class="card stack" method="post" action="/integrations/itglue/preview">
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">

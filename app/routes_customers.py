@@ -219,7 +219,7 @@ def customer_dns(cid: int, request: Request, db: Session = Depends(get_db)):
     domains = [d.name for d in doms]
     wildcard, guide = dns_guide.customer_guide(s, doms, integrations.LOOKUP) if s.mail_domain else (False, {})
     me = access.current_user(request)
-    can_cf = bool(cust.cloudflare_api_token or s.cloudflare_api_token) and me is not None and me.has_role("editor")
+    can_cf = bool(cust.cloudflare_api_token or s.cloudflare_api_token or s.cloudflare_zone_token) and me is not None and me.has_role("editor")
     on_cf = integrations.cloudflare_status(domains) if can_cf and guide else {}
     return render(request, "customer_dns.html", customer=cust, guide=guide, wildcard=wildcard, on_cf=on_cf,
                   dmarc_on=cust.monitors("dmarc", s), tls_on=cust.monitors("tlsrpt", s),

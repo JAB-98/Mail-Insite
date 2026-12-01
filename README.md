@@ -287,6 +287,14 @@ Domains already assigned to another customer are only moved if you tick them.
 
 ## Cloudflare
 
+Settings, Integrations has two tokens. **Your zone token** is used only for records in
+your own zone (the mail domain): the delegated reporting records
+(`customer.example._report._dmarc.<mail domain>`) that let this server receive reports
+for customer domains, the mail server records and the Let's Encrypt DNS check. Give it
+Zone, DNS, Edit on that one zone. **Customer default token** is used for customer zones
+(`_dmarc`, `_smtp._tls`) unless the customer has its own token. Without a zone token, the
+default token is used for both.
+
 **DNS records.** Create an API token with *Zone: Read* and *DNS: Edit* for your
 zones and save it under Settings, Integrations. A customer can have its own token
 (on the customer page) when its zones are in a different Cloudflare account.

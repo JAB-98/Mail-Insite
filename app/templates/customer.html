@@ -49,7 +49,7 @@
     <label>Contact name<input type="text" name="contact_name" value="{{ customer.contact_name or '' }}" maxlength="200"></label>
     <label>Contact email<input type="email" name="contact_email" value="{{ customer.contact_email or '' }}" maxlength="300"></label>
     <label>Notes<textarea name="notes">{{ customer.notes or '' }}</textarea></label>
-    <label>Cloudflare API token for this customer <small>{% if customer.cloudflare_api_token %}A token is saved. Leave blank to keep it.{% else %}Optional. Used for this customer's zones instead of the token in Settings, for example when their Cloudflare account is separate.{% endif %}</small>
+    <label>Cloudflare API token for this customer <small>{% if customer.cloudflare_api_token %}A token is saved. Leave blank to keep it.{% else %}Optional. Used for this customer's zones instead of the customer default token in Settings, for example when their Cloudflare account is separate. Delegated reporting records in your own zone always use your zone token.{% endif %}</small>
       <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if customer.cloudflare_api_token else '' }}"></label>
     {% if customer.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove this customer's token</span></label>{% endif %}
     {% if s.dmarc_enabled %}<label class="check"><input type="checkbox" name="dmarc_on" {{ 'checked' if customer.dmarc_on }}> <span>Monitor DMARC for this customer's domains</span></label>{% else %}<input type="hidden" name="dmarc_on" value="{{ 'on' if customer.dmarc_on }}">{% endif %}

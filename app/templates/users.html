@@ -3,7 +3,7 @@
 {% from "_user_fields.html" import user_fields %}
 {% block title %}Users · {{ s.app_name }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Users</h1><div class="sub">Local accounts and people who signed in with SSO. {% if s.saml_enabled %}SSO is on.{% else %}SSO is off; turn it on under <a href="/settings#saml">Settings</a>.{% endif %}</div></div></div>
+<div class="head"><div><h1>Users</h1><div class="sub">Local accounts and people who signed in with SSO. {% if s.saml_enabled %}SSO is on.{% else %}SSO is off; turn it on under <a href="/settings?tab=signin#saml">Settings</a>.{% endif %}</div></div></div>
 {% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
 <div class="grid2">

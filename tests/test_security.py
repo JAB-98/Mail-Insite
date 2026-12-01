@@ -286,3 +286,15 @@ def test_legacy_api_token_keeps_working(db):
     assert db.get(Setting, "api_token").value == ""
     s = app_settings.load(db, use_cache=False)
     assert s.api_token_hash == app_settings.hash_token("old-plain-token")
+
+
+def test_settings_tabs(client):
+    page = client.get("/settings").text
+    assert 'class="on" aria-current="page">Mail and certificate' in page and 'id="saml"' not in page
+    page = client.get("/settings?tab=signin").text
+    assert 'id="saml"' in page and 'id="mail"' not in page
+    # saving a section returns to its tab
+    r = client.post("/settings/privacy", data={"raw_retention_days": "7"}, follow_redirects=False)
+    assert "section=privacy" in r.headers["location"]
+    assert 'id="privacy"' in client.get(r.headers["location"]).text
+    assert 'id="alerts"' in client.get("/settings?tab=alerts").text

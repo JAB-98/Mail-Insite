@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from . import access, dns_guide
 from . import dmarc_record as dr
+from . import settings as app_settings
 from .cloudflare import Change, Cloudflare, CloudflareError, uses_cloudflare
 from .dmarc_record import is_valid_domain, normalise_domain
 from .ingest import get_or_create_domain
@@ -195,7 +196,7 @@ def _customer_records(request: Request, cust: Customer, domain: str | None):
     customer_token = cust.cloudflare_api_token or s.cloudflare_api_token
 
     def token_for(r):
-        return s.cloudflare_api_token if r.zone == s.mail_domain else customer_token
+        return app_settings.zone_token(s) if r.zone == s.mail_domain else customer_token
 
     return names, recs, token_for
 
@@ -234,7 +235,7 @@ async def cf_customer_apply(cid: int, request: Request, domain: str | None = Non
 def _server_records(request: Request):
     s = request.state.settings
     recs = dns_guide.server_records(s, LOOKUP, check=False)
-    return recs, (lambda r: s.cloudflare_api_token)
+    return recs, (lambda r: app_settings.zone_token(s))
 
 
 @router.get("/mail-dns/cloudflare", response_class=HTMLResponse)

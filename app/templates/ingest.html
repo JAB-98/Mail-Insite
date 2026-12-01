@@ -41,7 +41,7 @@
         <tr><th>DMARC</th><td class="mono" style="overflow-wrap:anywhere">{% if s.dmarc_enabled %}{{ s.dmarc_address or s.dmarc_mailbox ~ '@ any domain' }}{% else %}<span class="muted">disabled</span>{% endif %}</td></tr>
         <tr><th>TLS-RPT</th><td class="mono" style="overflow-wrap:anywhere">{% if s.tlsrpt_enabled %}{{ s.tlsrpt_address or s.tlsrpt_mailbox ~ '@ any domain' }}{% else %}<span class="muted">disabled</span>{% endif %}</td></tr>
       </tbody></table>
-      <p class="muted">Mail to any other address is rejected. {% if not s.mail_domain %}Set the mail domain in <a href="/settings#mail">Settings</a> to lock the mailboxes to it.{% endif %}</p>
+      <p class="muted">Mail to any other address is rejected. {% if not s.mail_domain %}Set the mail domain in <a href="/settings?tab=general#mail">Settings</a> to lock the mailboxes to it.{% endif %}</p>
       <p class="muted" style="margin-bottom:0">SMTP port <code>{{ smtp_port }}</code> with STARTTLS{% if s.tls_mode == 'off' %} (off){% endif %}. DNS: <a href="/mail-dns">Mail server DNS</a>.</p>
     </div>
   </div>

@@ -12,6 +12,8 @@ Security hardening. **Everyone is signed out once by the upgrade.** The existing
 * Raw report emails are no longer stored by default. When turned on (Settings, Privacy) they are encrypted, kept 1 to 30 days, admin-only, and can be purged at any time. `STORE_RAW_MESSAGES` is gone.
 * Forwarded headers are only trusted from `TRUSTED_PROXIES` (default this host; `cloudflare` adds Cloudflare's ranges).
 * Updates on the LXC install only install signed releases: SSH signature over SHA256SUMS plus the tarball's SHA-256, checked before anything is installed. New `scripts/sign-release.sh` and `deploy/keys/README.md`. Existing LXC installs move to 1.4 once with `install.sh --update --unsigned`.
+* Separate Cloudflare token for your own zone (the mail domain): delegated reporting records (`<domain>._report._dmarc.<mail domain>`), mail server records and the Let's Encrypt DNS check use it; customer records keep using the customer's token or the customer default. Falls back to the default token when not set.
+* Settings is split into tabs: Mail and certificate, Sign-in and SSO, Integrations, Alerts, Privacy and API, Updates.
 * Fix: purging raw emails with a retention period could fail on SQLite.
 
 ## 1.3.0 (2026-12-01)
