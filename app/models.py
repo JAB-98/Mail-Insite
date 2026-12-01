@@ -90,9 +90,16 @@ class Customer(Base):
     itglue_org_id: Mapped[str | None] = mapped_column(String(50), index=True)
     cloudflare_api_token: Mapped[str | None] = mapped_column(Text)  # optional per-customer token
     autotask_company_id: Mapped[str | None] = mapped_column(String(30))  # alerts open tickets here
+    dmarc_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor DMARC for its domains
+    tlsrpt_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor TLS-RPT for its domains
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")
+
+    def monitors(self, feature: str, s=None) -> bool:
+        """feature is "dmarc" or "tlsrpt". With settings, also requires the feature to be on globally."""
+        on = bool(getattr(self, f"{feature}_on"))
+        return on and (s is None or bool(getattr(s, f"{feature}_enabled")))
 
 
 class Domain(Base):
@@ -103,10 +110,23 @@ class Domain(Base):
     customer_id: Mapped[int | None] = mapped_column(
         ForeignKey("customers.id", ondelete="SET NULL"), index=True
     )
+    # None = same as the customer (on when there is no customer)
+    dmarc_on: Mapped[bool | None] = mapped_column(default=None)
+    tlsrpt_on: Mapped[bool | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     customer: Mapped[Customer | None] = relationship(back_populates="domains")
     reports: Mapped[list["Report"]] = relationship(back_populates="domain")
+
+    def monitors(self, feature: str, s=None) -> bool:
+        """Is DMARC ("dmarc") or TLS-RPT ("tlsrpt") monitored for this domain?
+
+        The domain's own switch wins; otherwise the customer's. With settings, the
+        feature must also be on globally."""
+        v = getattr(self, f"{feature}_on")
+        if v is None:
+            v = self.customer.monitors(feature) if self.customer is not None else True
+        return bool(v) and (s is None or bool(getattr(s, f"{feature}_enabled")))
 
 
 class IncomingMessage(Base):

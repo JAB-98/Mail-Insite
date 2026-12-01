@@ -186,7 +186,10 @@ def _customer_records(request: Request, cust: Customer, domain: str | None):
             raise HTTPException(404, "Unknown domain")
         names = [domain]
     wildcard = dns_guide.wildcard_present(s, LOOKUP)
-    recs = [r for d in names for r in dns_guide.customer_records(s, d, LOOKUP, wildcard)]
+    from .settings import for_domain
+
+    by_name = {d.name: d for d in cust.domains}
+    recs = [r for d in names for r in dns_guide.customer_records(for_domain(s, by_name[d]), d, LOOKUP, wildcard)]
     # The per-domain authorisation record isn't needed while the wildcard exists.
     recs = [r for r in recs if not (wildcard and r.zone == s.mail_domain)]
     customer_token = cust.cloudflare_api_token or s.cloudflare_api_token

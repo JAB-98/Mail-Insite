@@ -64,6 +64,8 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
         with dbmod.SessionLocal() as db:
             s = app_settings.load(db)
     ctx.setdefault("s", s)
+    ctx.setdefault("dmarc_on", s.dmarc_enabled)
+    ctx.setdefault("tls_on", s.tlsrpt_enabled)
     ctx.setdefault("user", getattr(request.state, "user", None))
     ctx.setdefault("me", getattr(request.state, "user_obj", None))
     ctx.setdefault("ALERT_RULES", _alert_rules())

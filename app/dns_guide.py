@@ -170,11 +170,15 @@ def wildcard_present(s: Settings, lookup=dr.dns_lookup) -> bool:
     return any(t.lower().startswith("v=dmarc1") for t in cur or [])
 
 
-def customer_guide(s: Settings, domains: list[str], lookup=dr.dns_lookup) -> tuple[bool, dict[str, list[DnsRecord]]]:
+def customer_guide(s: Settings, domains: list, lookup=dr.dns_lookup) -> tuple[bool, dict[str, list[DnsRecord]]]:
+    """domains: names, or Domain objects (then each one's DMARC/TLS-RPT switches apply)."""
+    from .settings import for_domain
+
     wildcard = wildcard_present(s, lookup)
+    pairs = [(d, s) if isinstance(d, str) else (d.name, for_domain(s, d)) for d in domains]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda d: customer_records(s, d, lookup, wildcard), domains))
-    return wildcard, dict(zip(domains, results))
+        results = list(pool.map(lambda p: customer_records(p[1], p[0], lookup, wildcard), pairs))
+    return wildcard, dict(zip([n for n, _ in pairs], results))
 
 
 def summarise(recs: list[DnsRecord]) -> str:

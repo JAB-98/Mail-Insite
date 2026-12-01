@@ -4,7 +4,7 @@
 {% block content %}
 <div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus sign-in, SSO and integrations.</div></div></div>
 <nav class="section-nav" aria-label="Settings sections">
-  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#api">API</a>
+  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#updates">Updates</a><a href="#api">API</a>
 </nav>
 {% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
@@ -122,6 +122,51 @@
       <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
       <details><summary>Show token</summary><div class="rec-value" style="margin-top:6px"><span id="api-token">{{ s.api_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></details>
       <form method="post" action="/settings/api-token" style="margin-top:10px"><button>Create a new token</button></form>
+    </div>
+    <div class="card" id="updates">
+      <h2>Updates</h2>
+      <dl class="kv">
+        <dt>Running</dt><dd class="mono">{{ upd.version }}{% if upd.commit %} ({{ upd.commit[:7] }}){% endif %}</dd>
+        <dt>Latest</dt><dd class="mono">{% if s.update_latest_version %}{{ s.update_latest_version }}{% if s.update_latest_commit %} ({{ s.update_latest_commit[:7] }}){% endif %}{% else %}not checked yet{% endif %}</dd>
+        {% if s.update_checked_at %}<dt>Checked</dt><dd>{{ s.update_checked_at.replace('T', ' ')[:16] }} UTC</dd>{% endif %}
+      </dl>
+      {% if s.update_error %}<p class="muted">Last check failed: {{ s.update_error }}</p>{% endif %}
+      {% if upd.available %}<div class="alert" role="status" style="margin:8px 0">{{ upd.available }}{% if s.update_latest_message %}<br><small>Latest change: {{ s.update_latest_message }}</small>{% endif %} <a href="https://github.com/{{ upd.repo }}/blob/main/CHANGELOG.md" rel="noopener">What's new</a></div>{% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+        <form method="post" action="/settings/updates/check"><button>Check for updates</button></form>
+        {% if upd.can_update %}
+        <form method="post" action="/settings/updates/install" onsubmit="return confirm('Update now? The web app restarts for a few seconds at the end.')"><button class="{{ 'primary' if upd.available }}" {{ 'disabled' if upd.status.state in ('requested', 'running') }}>Update now</button></form>
+        {% endif %}
+      </div>
+      {% if upd.can_update %}
+      <form method="post" action="/settings/updates" class="stack">
+        <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only new version numbers, not every change on main.</small></span></label>
+      </form>
+      {% if upd.status.state != 'idle' %}
+      <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ upd.status.at.replace('T', ' ')[:16] }} UTC</span>{% endif %}</p>
+      <details {{ 'open' if upd.status.state in ('requested', 'running', 'failed') }}><summary>Update log</summary><pre class="err" id="upd-log" style="max-height:260px;overflow:auto">{{ upd.status.log }}</pre></details>
+      {% if upd.status.state in ('requested', 'running') %}
+      <script>
+      (function poll(){
+        setTimeout(function(){
+          fetch('/settings/updates/status', {credentials: 'same-origin'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(st){
+            if (!st) { poll(); return; }
+            document.getElementById('upd-log').textContent = st.log || '';
+            var el = document.getElementById('upd-log'); el.scrollTop = el.scrollHeight;
+            if (st.state === 'ok' || st.state === 'failed') { location.href = '/settings?section=updates&msg=' + encodeURIComponent(st.state === 'ok' ? 'Update finished.' : 'Update failed. See the log.') + '#updates'; }
+            else { document.getElementById('upd-state').textContent = st.state === 'running' ? 'running' : 'starting'; poll(); }
+          }).catch(function(){ poll(); });  // the app restarts near the end
+        }, 3000);
+      })();
+      </script>
+      {% endif %}
+      {% endif %}
+      {% elif upd.method == 'docker' %}
+      <p class="muted" style="margin-bottom:4px">This is the Docker image. To update, on the Docker host run:</p>
+      <pre class="err">docker compose pull && docker compose up -d</pre>
+      {% else %}
+      <p class="muted" style="margin-bottom:0">Updating from here works on the Proxmox/LXC install. For this install, pull the new code and restart.</p>
+      {% endif %}
     </div>
   </div>
 </div>

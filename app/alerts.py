@@ -88,6 +88,9 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
 
     domains = list(db.scalars(select(Domain)))
     by_id = {d.id: d for d in domains}
+    # domains with DMARC / TLS-RPT monitoring switched on (globally, for the customer and the domain)
+    dmarc_ids = {d.id: d for d in domains if d.monitors("dmarc", s)}
+    tls_ids = {d.id: d for d in domains if d.monitors("tlsrpt", s)}
 
     if s.rule_on("dns"):
         for d in domains:
@@ -119,7 +122,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
             total, passed = int(total or 0), int(passed or 0)
             if total >= (s.alert_min_messages or 0) and total:
                 pct = 100.0 * passed / total
-                if pct < (s.alert_pass_threshold or 90) and did in by_id:
+                if pct < (s.alert_pass_threshold or 90) and did in dmarc_ids:
                     d = by_id[did]
                     out.append(Candidate(f"pass:{d.name}", "pass", "critical" if pct < 50 else "warning",
                                          f"DMARC pass rate for {d.name} is {pct:.1f}%",
@@ -127,7 +130,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
                                          f"(alert below {s.alert_pass_threshold}%). See the sending services on the domain page.", d))
 
     if s.rule_on("sender"):
-        out.extend(_failing_senders(db, s, now, by_id))
+        out.extend(_failing_senders(db, s, now, dmarc_ids))
 
     if s.rule_on("tls"):
         since = now - timedelta(days=7)
@@ -137,7 +140,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
         for did, ok, bad in db.execute(q):
             ok, bad = int(ok or 0), int(bad or 0)
             total = ok + bad
-            if total >= 20 and did in by_id and 100.0 * bad / total > (s.alert_tls_threshold or 5):
+            if total >= 20 and did in tls_ids and 100.0 * bad / total > (s.alert_tls_threshold or 5):
                 d = by_id[did]
                 out.append(Candidate(f"tls:{d.name}", "tls", "warning",
                                      f"{100.0 * bad / total:.1f}% of TLS deliveries to {d.name} failed",
@@ -148,7 +151,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
         q = select(Report.domain_id, func.max(Report.date_end)).group_by(Report.domain_id)
         for did, last_end in db.execute(q):
             last_end = _aware(last_end)
-            if did in by_id and last_end and now - timedelta(days=60) < last_end < now - timedelta(days=days):
+            if did in dmarc_ids and last_end and now - timedelta(days=60) < last_end < now - timedelta(days=days):
                 d = by_id[did]
                 out.append(Candidate(f"noreports:{d.name}", "no_reports", "warning",
                                      f"No DMARC reports for {d.name} since {last_end:%Y-%m-%d}",

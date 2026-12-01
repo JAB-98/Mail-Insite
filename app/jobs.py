@@ -66,6 +66,18 @@ def run_alerts(db, s, now=None) -> dict:
     return res
 
 
+def check_updates(db, s) -> None:
+    """Look for a new version (cached for 6 hours); install it when automatic updates are on."""
+    from . import config, updates
+
+    latest = updates.check(db, s)
+    if latest.error or not s.update_auto or not updates.can_update_here():
+        return
+    if updates._version_tuple(latest.version) > updates._version_tuple(config.APP_VERSION):
+        log.info("Installing version %s automatically", latest.version)
+        updates.request_update("automatic")
+
+
 def tick(now: datetime | None = None, force: str | None = None) -> None:
     """One pass of the scheduler. force='dns' or 'alerts' runs that job now."""
     now = now or datetime.now(timezone.utc)
@@ -87,6 +99,11 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 db.rollback()
                 log.exception("Sender look-ups failed")
                 alerts.record_job_error("Sender look-ups", f"{exc.__class__.__name__}: {exc}")
+            try:
+                check_updates(db, app_settings.load(db, use_cache=False))
+            except Exception:
+                db.rollback()
+                log.warning("Update check failed", exc_info=True)
             try:
                 s = app_settings.load(db, use_cache=False)
                 run_alerts(db, s, now)

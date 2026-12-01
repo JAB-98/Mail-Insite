@@ -138,9 +138,12 @@ def edit_customer(
     cloudflare_api_token: str = Form(""),
     clear_cloudflare: str = Form(""),
     autotask_company_id: str = Form(""),
+    dmarc_on: str = Form(""),
+    tlsrpt_on: str = Form(""),
     db: Session = Depends(get_db),
 ):
     cust = _customer_or_404(db, cid, request)
+    cust.dmarc_on, cust.tlsrpt_on = dmarc_on == "on", tlsrpt_on == "on"
     cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
     if cloudflare_api_token.strip():
         cust.cloudflare_api_token = cloudflare_api_token.strip()
@@ -212,12 +215,14 @@ def delete_customer(
 def customer_dns(cid: int, request: Request, db: Session = Depends(get_db)):
     cust = _customer_or_404(db, cid, request)
     s = request.state.settings
-    domains = [d.name for d in sorted(cust.domains, key=lambda d: d.name)]
-    wildcard, guide = dns_guide.customer_guide(s, domains, integrations.LOOKUP) if s.mail_domain else (False, {})
+    doms = sorted(cust.domains, key=lambda d: d.name)
+    domains = [d.name for d in doms]
+    wildcard, guide = dns_guide.customer_guide(s, doms, integrations.LOOKUP) if s.mail_domain else (False, {})
     me = access.current_user(request)
     can_cf = bool(cust.cloudflare_api_token or s.cloudflare_api_token) and me is not None and me.has_role("editor")
     on_cf = integrations.cloudflare_status(domains) if can_cf and guide else {}
     return render(request, "customer_dns.html", customer=cust, guide=guide, wildcard=wildcard, on_cf=on_cf,
+                  dmarc_on=cust.monitors("dmarc", s), tls_on=cust.monitors("tlsrpt", s),
                   summarise=dns_guide.summarise, flash=request.query_params.get("msg"),
                   print_mode=request.query_params.get("print") == "1")
 
@@ -226,8 +231,7 @@ def customer_dns(cid: int, request: Request, db: Session = Depends(get_db)):
 def customer_zone(cid: int, request: Request, db: Session = Depends(get_db)):
     cust = _customer_or_404(db, cid, request)
     s = request.state.settings
-    domains = [d.name for d in sorted(cust.domains, key=lambda d: d.name)]
-    _, guide = dns_guide.customer_guide(s, domains)
+    _, guide = dns_guide.customer_guide(s, sorted(cust.domains, key=lambda d: d.name))
     recs = [r for rs in guide.values() for r in rs]
     slug = re.sub(r"[^a-z0-9]+", "-", cust.name.lower()).strip("-") or "customer"
     return PlainTextResponse(
@@ -247,6 +251,19 @@ def assign_customer(request: Request, name: str, customer_id: str = Form(""), ne
     dom.customer_id = int(customer_id) if customer_id else None
     db.commit()
     return RedirectResponse(_safe_next(next, "/customers"), status_code=303)
+
+
+@router.post("/domains/{name}/monitoring")
+def domain_monitoring(request: Request, name: str, dmarc: str = Form(""), tlsrpt: str = Form(""),
+                      db: Session = Depends(get_db)):
+    dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
+    if dom is None:
+        raise HTTPException(404)
+    access.check_domain_allowed(request, db, dom)
+    choice = {"on": True, "off": False}
+    dom.dmarc_on, dom.tlsrpt_on = choice.get(dmarc), choice.get(tlsrpt)
+    db.commit()
+    return RedirectResponse(f"/domains/{dom.name}?msg=Monitoring saved", status_code=303)
 
 
 @router.post("/domains")

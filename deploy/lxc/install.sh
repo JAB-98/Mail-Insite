@@ -3,7 +3,7 @@
 # No Docker: PostgreSQL, a Python virtualenv and two systemd services.
 #
 #   bash install.sh                      install the latest code from main
-#   bash install.sh --version v1.2.0     install a release tag
+#   bash install.sh --version v1.3.0     install a release tag
 #   bash install.sh --update             update an existing install and restart
 #   bash install.sh --cloudflare-token T also install Cloudflare Tunnel (cloudflared)
 #   bash install.sh --uninstall          remove services, code, database and settings
@@ -75,7 +75,9 @@ export DEBIAN_FRONTEND=noninteractive
 if [ "$UNINSTALL" -eq 1 ]; then
   say "Removing Mail Insite"
   systemctl disable --now mail-insite-web mail-insite-smtp >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/mail-insite-web.service /etc/systemd/system/mail-insite-smtp.service
+  systemctl disable --now mail-insite-update.path >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mail-insite-web.service /etc/systemd/system/mail-insite-smtp.service \
+    /etc/systemd/system/mail-insite-update.service /etc/systemd/system/mail-insite-update.path
   systemctl daemon-reload 2>/dev/null || true
   if command -v psql >/dev/null && su - postgres -c "true" 2>/dev/null; then
     su - postgres -c "dropdb --if-exists mail_insite" 2>/dev/null || true
@@ -215,8 +217,9 @@ if [ "$ENC" = SQL_ASCII ]; then
 fi
 
 # Build info shown in the footer and About page
-sed -i '/^APP_VERSION=\|^BUILD_COMMIT=\|^BUILD_DATE=\|^SOURCE_URL=/d' "$ENV_FILE"
+sed -i '/^APP_VERSION=\|^BUILD_COMMIT=\|^BUILD_DATE=\|^SOURCE_URL=\|^INSTALL_METHOD=/d' "$ENV_FILE"
 cat >> "$ENV_FILE" <<ENV
+INSTALL_METHOD=lxc
 APP_VERSION=$APP_VERSION
 BUILD_COMMIT=$COMMIT
 BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -261,8 +264,29 @@ ReadWritePaths=$DATA_DIR
 WantedBy=multi-user.target
 UNIT
   done
+  # Updates started from the web app: it creates $DATA_DIR/update-request, this runs as root.
+  cat > /etc/systemd/system/mail-insite-update.service <<UNIT
+[Unit]
+Description=Mail Insite update (requested from the web app)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $APP_DIR/src/deploy/lxc/update-runner.sh
+UNIT
+  cat > /etc/systemd/system/mail-insite-update.path <<UNIT
+[Unit]
+Description=Watch for Mail Insite update requests
+
+[Path]
+PathExists=$DATA_DIR/update-request
+Unit=mail-insite-update.service
+
+[Install]
+WantedBy=multi-user.target
+UNIT
   systemctl daemon-reload
   systemctl enable -q mail-insite-web mail-insite-smtp
+  systemctl enable -q --now mail-insite-update.path
   systemctl restart mail-insite-web mail-insite-smtp
 fi
 

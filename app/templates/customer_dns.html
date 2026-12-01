@@ -32,15 +32,15 @@
 </form>
 {% endif %}
 
-{% if s.dmarc_enabled and s.mail_domain %}
+{% if dmarc_on and s.mail_domain %}
 <div class="card">
   <h2>How reporting gets here</h2>
   <ol style="margin:0;padding-left:18px">
-    <li>The customer publishes a <code>_dmarc</code>{% if s.tlsrpt_enabled %} and a <code>_smtp._tls</code>{% endif %} record on each domain, pointing at
-      <code>{{ s.dmarc_address }}</code>{% if s.tlsrpt_enabled %} and <code>{{ s.tlsrpt_address }}</code>{% endif %}.</li>
+    <li>The customer publishes a <code>_dmarc</code>{% if tls_on %} and a <code>_smtp._tls</code>{% endif %} record on each domain, pointing at
+      <code>{{ s.dmarc_address }}</code>{% if tls_on %} and <code>{{ s.tlsrpt_address }}</code>{% endif %}.</li>
     <li>Because {{ s.mail_domain }} is a different domain, DMARC also needs <strong>delegated reporting</strong>: a record in <em>your</em> zone saying {{ s.mail_domain }} accepts reports for the customer's domain.
       {% if wildcard %}<span class="pill good">✓ Your wildcard record <code>*._report._dmarc.{{ s.mail_domain }}</code> covers every domain</span>{% else %}Add the per-domain record below, or once add the wildcard <code>*._report._dmarc.{{ s.mail_domain }} TXT "v=DMARC1;"</code> (see <a href="/mail-dns">Mail server DNS</a>).{% endif %}</li>
-    {% if s.tlsrpt_enabled %}<li>TLS-RPT needs no delegation record.</li>{% endif %}
+    {% if tls_on %}<li>TLS-RPT needs no delegation record.</li>{% endif %}
   </ol>
 </div>
 {% endif %}
@@ -51,8 +51,8 @@
     <span class="no-print" style="margin-left:auto;display:flex;gap:10px;font-weight:400;font-size:13px">
       {% if on_cf.get(domain) %}<a href="/integrations/cloudflare/customers/{{ customer.id }}?domain={{ domain }}" title="This domain's name servers are on Cloudflare">Publish with Cloudflare</a>{% endif %}
       <a href="/domains/{{ domain }}">Statistics</a>
-      {% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain }}">Check DMARC</a>{% endif %}
-      {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain }}">Check TLS-RPT</a>{% endif %}
+      {% if dmarc_on %}<a href="/tools/check?domain={{ domain }}">Check DMARC</a>{% endif %}
+      {% if tls_on %}<a href="/tools/tlsrpt/check?domain={{ domain }}">Check TLS-RPT</a>{% endif %}
       {% if can_edit %}<form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" onsubmit="return confirm('Remove {{ domain }} from {{ customer.name|e }}? Report history is kept.')"><button class="link">Remove</button></form>{% endif %}
     </span>
   </h3>
@@ -68,8 +68,8 @@
   <ol style="margin:0;padding-left:18px">
     <li>Publish the records marked Missing or Update in the zone shown for each (Zone column). Rows in the {{ s.mail_domain }} zone are yours to add.</li>
     <li>Reports usually start arriving within 24 to 48 hours. They appear under each domain's statistics.</li>
-    {% if s.dmarc_enabled %}<li>New records start at <code>p=none</code> (monitor only). Once the reports show every legitimate sender passing, move to <code>p=quarantine</code>, then <code>p=reject</code>. Use the <a href="/tools/generate">generator</a> to build the stricter record.</li>{% endif %}
-    {% if s.tlsrpt_enabled %}<li>TLS-RPT is most useful with MTA-STS or DANE on the customer's domain, which tell senders to require encryption.</li>{% endif %}
+    {% if dmarc_on %}<li>New records start at <code>p=none</code> (monitor only). Once the reports show every legitimate sender passing, move to <code>p=quarantine</code>, then <code>p=reject</code>. Use the <a href="/tools/generate">generator</a> to build the stricter record.</li>{% endif %}
+    {% if tls_on %}<li>TLS-RPT is most useful with MTA-STS or DANE on the customer's domain, which tell senders to require encryption.</li>{% endif %}
   </ol>
 </div>
 {% endif %}

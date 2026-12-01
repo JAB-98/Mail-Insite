@@ -2,17 +2,24 @@
 {% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table %}
 {% block title %}{{ domain.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
+{% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
+{% if (s.dmarc_enabled and not mon_dmarc) or (s.tlsrpt_enabled and not mon_tls) %}<div class="alert" role="status">Monitoring is off for this domain: {{ [('DMARC' if s.dmarc_enabled and not mon_dmarc else ''), ('TLS-RPT' if s.tlsrpt_enabled and not mon_tls else '')]|select|join(' and ') }}. New reports are not stored; earlier ones still show below.</div>{% endif %}
 <div class="head">
   <div>
     <div class="sub"><a href="/?range={{ range }}">All domains</a>{% if domain.customer %} · <a href="/customers/{{ domain.customer.id }}?range={{ range }}">{{ domain.customer.name }}</a>{% endif %}</div>
     <h1>{{ domain.name }}</h1>
     {% if latest %}<div class="sub">Published policy: {{ policy_pill(latest.p) }}
       {% if latest.sp %} sp={{ latest.sp }}{% endif %} · adkim={{ latest.adkim or 'r' }} · aspf={{ latest.aspf or 'r' }}{% if latest.pct is not none %} · pct={{ latest.pct }}{% endif %}</div>{% endif %}
-    <div class="sub">{% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain.name }}">Check DMARC record</a>{% endif %}{% if s.dmarc_enabled and s.tlsrpt_enabled %} · {% endif %}{% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain.name }}">Check TLS-RPT record</a>{% endif %} · <a href="/tools/spf/check?domain={{ domain.name }}">SPF, DKIM, BIMI, MTA-STS</a> · <a href="/domains/{{ domain.name }}/dns-history">DNS history</a></div>
+    {% set links = [] %}
+    {% if dmarc_on %}{% set _ = links.append(('/tools/check?domain=' ~ domain.name, 'Check DMARC record')) %}{% endif %}
+    {% if tls_on %}{% set _ = links.append(('/tools/tlsrpt/check?domain=' ~ domain.name, 'Check TLS-RPT record')) %}{% endif %}
+    {% set _ = links.append(('/tools/spf/check?domain=' ~ domain.name, 'SPF, DKIM, BIMI, MTA-STS')) %}
+    {% set _ = links.append(('/domains/' ~ domain.name ~ '/dns-history', 'DNS history')) %}
+    <div class="sub">{% for href, label in links %}{% if not loop.first %} · {% endif %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</div>
   </div>
   {{ range_picker(range) }}
 </div>
-{% if s.dmarc_enabled %}
+{% if dmarc_on %}
 {{ tiles(totals) }}
 {{ volume(chart) }}
 <div class="card">
@@ -25,7 +32,7 @@
   {{ sources_table(sources, infos) }}
 </div>
 {% endif %}
-{% if s.tlsrpt_enabled %}
+{% if tls_on %}
 <h2 class="section" id="tls">SMTP TLS (TLS-RPT)</h2>
 {% if tls_total.sessions or tls_total.reports %}
 <div class="tiles">
@@ -61,9 +68,9 @@
 {% endif %}
 {% endif %}
 
-<h2 class="section">{{ 'DMARC reports' if s.dmarc_enabled else 'Customer' }}</h2>
+<h2 class="section">{{ 'DMARC reports' if dmarc_on else 'Customer' }}</h2>
 <div class="grid2">
-  {% if s.dmarc_enabled %}
+  {% if dmarc_on %}
   <div class="card">
     <h2>Recent reports</h2>
     {% if reports %}
@@ -79,7 +86,7 @@
   </div>
   {% endif %}
   <div>
-    {% if s.dmarc_enabled %}
+    {% if dmarc_on %}
     <div class="card">
       <h2>Reporters</h2>
       {% if reporters %}
@@ -101,6 +108,24 @@
       </form>
       {% if not customers %}<p class="muted" style="margin-bottom:0">Create customers on the <a href="/customers">Customers</a> page.</p>{% elif domain.customer %}<p style="margin-bottom:0"><a href="/customers/{{ domain.customer.id }}/dns">DNS setup for this customer</a></p>{% endif %}
     </div>
+    {% if me and me.has_role('editor') and (s.dmarc_enabled or s.tlsrpt_enabled) %}
+    <form class="card stack" method="post" action="/domains/{{ domain.name }}/monitoring">
+      <h2>Monitoring</h2>
+      {% set inherit = ('Same as ' ~ domain.customer.name) if domain.customer else 'Default' %}
+      {% for key, label, enabled in [('dmarc', 'DMARC reports', s.dmarc_enabled), ('tlsrpt', 'TLS-RPT reports', s.tlsrpt_enabled)] if enabled %}
+      {% set cur = domain[key ~ '_on'] %}
+      {% set inherited_on = domain.customer.monitors(key) if domain.customer else True %}
+      <label>{{ label }}
+        <select name="{{ key }}">
+          <option value="" {{ 'selected' if cur is none }}>{{ inherit }} ({{ 'on' if inherited_on else 'off' }})</option>
+          <option value="on" {{ 'selected' if cur == true }}>On</option>
+          <option value="off" {{ 'selected' if cur == false }}>Off</option>
+        </select></label>
+      {% endfor %}
+      <p class="muted" style="margin:0;font-size:13px">Off: reports for this domain are not stored, its record is left out of the DNS guide, and it gets no alerts for it.</p>
+      <button>Save</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

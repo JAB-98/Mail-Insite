@@ -29,9 +29,16 @@ def get_or_create_domain(db: Session, name: str) -> Domain:
     return dom
 
 
+class TurnedOff(Exception):
+    """Reporting is switched off for this domain (or its customer)."""
+
+
 def store_report(db: Session, parsed: ParsedReport, incoming_id: int | None = None) -> bool:
-    """Insert a report. Returns False if it was already stored (duplicate)."""
+    """Insert a report. Returns False if it was already stored (duplicate).
+    Raises TurnedOff when DMARC monitoring is off for the domain."""
     dom = get_or_create_domain(db, parsed.policy_domain)
+    if not dom.monitors("dmarc"):
+        raise TurnedOff(dom.name)
     exists = db.scalar(
         select(Report.id).where(
             Report.org_name == parsed.org_name,
@@ -98,8 +105,12 @@ def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | No
         date_begin=parsed.date_begin,
         date_end=parsed.date_end,
     )
+    skipped = []
     for p in parsed.policies:
         dom = get_or_create_domain(db, p.policy_domain)
+        if not dom.monitors("tlsrpt"):
+            skipped.append(dom.name)
+            continue
         rep.policies.append(
             TlsPolicy(
                 domain_id=dom.id,
@@ -111,6 +122,8 @@ def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | No
                 failures=[TlsFailure(**vars(f)) for f in p.failures],
             )
         )
+    if skipped and not rep.policies:
+        raise TurnedOff(", ".join(skipped))
     db.add(rep)
     try:
         with db.begin_nested():
@@ -122,13 +135,22 @@ def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | No
 
 def _finish(db: Session, incoming: IncomingMessage, ex: Extracted) -> IncomingMessage:
     new = 0
+    off: list[str] = []
     for parsed in ex.dmarc:
-        if store_report(db, parsed, incoming.id):
-            new += 1
+        try:
+            if store_report(db, parsed, incoming.id):
+                new += 1
+        except TurnedOff as exc:
+            off.append(str(exc))
     for parsed in ex.tls:
-        if store_tls_report(db, parsed, incoming.id):
-            new += 1
-    found = len(ex.dmarc) + len(ex.tls)
+        try:
+            if store_tls_report(db, parsed, incoming.id):
+                new += 1
+        except TurnedOff as exc:
+            off.append(str(exc))
+    if off:
+        ex.errors.append("Not stored: reporting is turned off for " + ", ".join(dict.fromkeys(off)))
+    found = len(ex.dmarc) + len(ex.tls) - len(off)
     if incoming.mailbox is None:
         incoming.mailbox = "tlsrpt" if ex.tls and not ex.dmarc else "dmarc" if ex.dmarc else None
     incoming.reports_found = found
@@ -138,6 +160,8 @@ def _finish(db: Session, incoming: IncomingMessage, ex: Extracted) -> IncomingMe
         incoming.status = "ok"
     elif found:
         incoming.status = "duplicate"
+    elif off and len(ex.errors) == 1:
+        incoming.status = "ignored"
     elif ex.errors:
         incoming.status = "error"
     else:

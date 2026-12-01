@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from . import dmarc_record as dr
 from . import dns_guide, mail_records
 from .models import DnsChange, DnsSnapshot, Domain, Record, Report
-from .settings import Settings
+from .settings import Settings, for_domain
 
 log = logging.getLogger("dmarc.dnswatch")
 KEEP_SNAPSHOTS = 60
@@ -95,7 +95,7 @@ def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict,
 def check_domain(db: Session, s: Settings, domain: Domain, lookup, now: datetime | None = None,
                  collected=None) -> tuple[DnsSnapshot, list[DnsChange]]:
     now = now or datetime.now(timezone.utc)
-    records, problems, error = collected or collect(s, domain.name, _selectors(db, domain), lookup)
+    records, problems, error = collected or collect(for_domain(s, domain), domain.name, _selectors(db, domain), lookup)
     prev = db.scalar(select(DnsSnapshot).where(DnsSnapshot.domain_id == domain.id)
                      .order_by(DnsSnapshot.checked_at.desc(), DnsSnapshot.id.desc()).limit(1))
     snap = DnsSnapshot(domain_id=domain.id, checked_at=now, records=records, problems=problems, error=error)
@@ -119,7 +119,8 @@ def run_all(db: Session, s: Settings, lookup, now: datetime | None = None) -> tu
     domains = list(db.scalars(select(Domain).order_by(Domain.name)))
     sels = {d.id: _selectors(db, d) for d in domains}
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda d: collect(s, d.name, sels[d.id], lookup), domains))
+        scoped = {d.id: for_domain(s, d) for d in domains}
+        results = list(pool.map(lambda d: collect(scoped[d.id], d.name, sels[d.id], lookup), domains))
     n_changes = 0
     for d, res in zip(domains, results):
         _, changes = check_domain(db, s, d, lookup, now, collected=res)

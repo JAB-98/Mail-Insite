@@ -49,6 +49,10 @@ _NEW_COLUMNS = [
     ("customers", "itglue_org_id", "VARCHAR(50)"),
     ("customers", "cloudflare_api_token", "TEXT"),
     ("customers", "autotask_company_id", "VARCHAR(30)"),
+    ("customers", "dmarc_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("customers", "tlsrpt_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("domains", "dmarc_on", "BOOLEAN"),
+    ("domains", "tlsrpt_on", "BOOLEAN"),
 ]
 
 

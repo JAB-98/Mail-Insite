@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-01)
 
+* DMARC and TLS-RPT monitoring can be switched off per customer and per domain (a domain follows its customer unless set). Switched-off reports are not stored ("ignored" in the ingest log), and the domain is left out of the DNS guide, Cloudflare publishing, DNS problem checks and alerts.
+* Updates from the web: Settings, Updates checks GitHub for new versions; on the LXC install "Update now" updates in place with a live log, optionally automatically for new versions.
 * Proxmox container script: setup menu with default and advanced settings (ID, host name, password, storage, disk, CPU, RAM, network, VLAN, OS, install type, tunnel token). `--yes` skips it.
 * New containers have no root password by default; the Proxmox console logs in as root automatically.
 * Time zone and English locale for new containers (defaults from the Proxmox host); `--timezone`, `--locale`.

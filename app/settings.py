@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import secrets
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -103,6 +103,14 @@ class Settings:
     autotask_source: str = ""
     autotask_due_hours: int = 24
     autotask_note_on_resolve: bool = True
+    # Updates (checked against GitHub)
+    update_auto: bool = False
+    update_checked_at: str = ""
+    update_latest_version: str = ""
+    update_latest_commit: str = ""
+    update_latest_date: str = ""
+    update_latest_message: str = ""
+    update_error: str = ""
     # Branding
     app_name: str = "DMARC Monitor"
     accent_color: str = ""  # e.g. #2370cd; empty = default
@@ -234,3 +242,12 @@ def as_public_dict(s: Settings) -> dict:
                    "autotask_integration_code"):
         d.pop(secret, None)
     return d
+
+
+def for_domain(s: Settings, domain) -> Settings:
+    """Settings as seen by one domain: DMARC/TLS-RPT off when switched off for it or its customer."""
+    return replace(s, dmarc_enabled=domain.monitors("dmarc", s), tlsrpt_enabled=domain.monitors("tlsrpt", s))
+
+
+def for_customer(s: Settings, customer) -> Settings:
+    return replace(s, dmarc_enabled=customer.monitors("dmarc", s), tlsrpt_enabled=customer.monitors("tlsrpt", s))

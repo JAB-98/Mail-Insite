@@ -27,6 +27,12 @@ def offline_dns(monkeypatch):
 
     monkeypatch.setattr(dr, "dns_lookup", offline)
     monkeypatch.setattr(dr, "txt_lookup", offline)
+    # ...and never GitHub (update checks)
+    import httpx
+
+    from app import updates
+
+    monkeypatch.setattr(updates, "HTTP_TRANSPORT", httpx.MockTransport(lambda req: httpx.Response(503)))
 
 
 @pytest.fixture()

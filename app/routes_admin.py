@@ -6,13 +6,14 @@ import re
 import secrets
 import threading
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import auth, certs, config, dns_guide
+from . import access, auth, certs, config, dns_guide
 from . import db as dbmod
 from . import settings as app_settings
 from .dmarc_record import is_valid_domain, normalise_domain
@@ -323,6 +324,14 @@ def setup(request: Request, step: str = "", db: Session = Depends(get_db)):
     return render(request, "setup.html", **ctx)
 
 
+def _update_info(s) -> dict:
+    from . import updates
+
+    return {"method": updates.install_method(), "available": updates.available(s), "can_update": updates.can_update_here(),
+            "status": updates.status() if updates.can_update_here() else {"state": "idle", "log": ""},
+            "version": config.APP_VERSION, "commit": config.BUILD_COMMIT, "repo": updates.repo()}
+
+
 def _tunnel_status() -> dict:
     from .tunnel import TUNNEL
 
@@ -414,7 +423,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     s = app_settings.load(db, use_cache=False)
     request.state.settings = s
     return render(request, "settings.html", cert=certs.cert_info(), msg=request.query_params.get("msg"),
-                  errors=[], section=request.query_params.get("section", ""), tunnel=_tunnel_status())
+                  errors=[], section=request.query_params.get("section", ""), tunnel=_tunnel_status(),
+                  upd=_update_info(s))
 
 
 @router.post("/settings/{section}")
@@ -463,6 +473,9 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
     elif section == "autotask":
         values, errors = _clean_autotask(form)
         msg = "Autotask settings saved."
+    elif section == "updates":
+        values, errors = {"update_auto": form.get("update_auto") == "on"}, []
+        msg = "Update settings saved."
     elif section == "tunnel":
         values, errors = _clean_tunnel(form, s)
         msg = "Tunnel settings saved. The connector starts or stops within a few seconds."
@@ -473,7 +486,7 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         raise HTTPException(404)
     if errors:
         return render(request, "settings.html", cert=certs.cert_info(), msg=None, errors=errors,
-                      section=section, tunnel=_tunnel_status(), status_code=400)
+                      section=section, tunnel=_tunnel_status(), upd=_update_info(s), status_code=400)
     app_settings.save(db, **values)
     if section == "tls":
         s = app_settings.load(db, use_cache=False)
@@ -579,3 +592,38 @@ def mail_dns_zone(request: Request):
         dns_guide.zone_file(f"Mail server records for {s.mail_domain}", dns_guide.server_records(s, check=False)),
         headers={"Content-Disposition": f'attachment; filename="{s.mail_domain or "mail"}-dns-records.txt"'},
     )
+
+
+# ------------------------------------------------------------------ updates
+
+@router.post("/settings/updates/check")
+def updates_check(request: Request, db: Session = Depends(get_db)):
+    from . import updates
+
+    s = app_settings.load(db, use_cache=False)
+    latest = updates.check(db, s, force=True)
+    s = app_settings.load(db, use_cache=False)
+    msg = latest.error or updates.available(s) or f"You have the latest version ({config.APP_VERSION})."
+    return RedirectResponse(f"/settings?section=updates&msg={quote(msg)}#updates", status_code=303)
+
+
+@router.post("/settings/updates/install")
+def updates_install(request: Request):
+    from . import updates
+
+    me = access.current_user(request)
+    try:
+        updates.request_update(me.username if me else "admin")
+        msg = "Update started. This page shows its progress; the app restarts at the end."
+    except (RuntimeError, OSError) as exc:
+        msg = f"Couldn't start the update: {exc}"
+    return RedirectResponse(f"/settings?section=updates&msg={quote(msg)}#updates", status_code=303)
+
+
+@router.get("/settings/updates/status")
+def updates_status():
+    from fastapi.responses import JSONResponse
+
+    from . import updates
+
+    return JSONResponse(updates.status())

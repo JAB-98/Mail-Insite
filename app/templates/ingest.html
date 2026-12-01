@@ -16,7 +16,7 @@
         <td>{% if m.mailbox == 'tlsrpt' %}<span class="pill">TLS-RPT</span>{% elif m.mailbox == 'dmarc' %}<span class="pill">DMARC</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% if m.source == 'upload' %}<span class="pill">upload</span> {% endif %}{{ m.mail_from or '' }}<div class="muted subj" title="{{ m.subject or '' }}">{{ m.subject or '' }}</div>
           {% if m.error %}<details><summary>{{ 'Errors' if m.status == 'error' else 'Warnings' }}</summary><pre class="err">{{ m.error }}</pre></details>{% endif %}</td>
-        <td>{% set cls = {'ok':'good','duplicate':'','no_report':'warn','error':'bad'}[m.status] if m.status in ['ok','duplicate','no_report','error'] else '' %}<span class="pill {{ cls }}">{{ m.status.replace('_', ' ') }}</span></td>
+        <td>{% set cls = {'ok':'good','duplicate':'','no_report':'warn','error':'bad','ignored':''}[m.status] if m.status in ['ok','duplicate','no_report','error','ignored'] else '' %}<span class="pill {{ cls }}">{{ m.status.replace('_', ' ') }}</span></td>
         <td class="r">{{ m.reports_new }} / {{ m.reports_found }}</td>
         <td>{% if m.raw is not none %}<a href="/ingest/{{ m.id }}/raw">Raw</a>{% endif %}</td>
       </tr>

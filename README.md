@@ -18,6 +18,14 @@ Compose stack.
   is relayed. STARTTLS on port 25 and implicit TLS on port 465.
 * **TLS certificates**: Let's Encrypt (HTTP-01, issued and renewed automatically)
   or a self-signed fallback, reloaded by the SMTP server without a restart.
+* **Per-customer and per-domain switches**: turn DMARC or TLS-RPT monitoring
+  off for a customer (all its domains) or for one domain. Switched off, new
+  reports for it are not stored, its record is left out of the DNS guide and
+  Cloudflare publishing, and it raises no alerts. A domain can follow its
+  customer or override it.
+* **Updates from the web**: Settings, Updates checks GitHub for a new version.
+  On the Proxmox/LXC install, *Update now* installs it (and new versions can be
+  installed automatically); the Docker page shows the pull command.
 * **Dashboards** per domain and per customer: DMARC pass rate, DKIM/SPF
   alignment, sending sources, reporters, quarantine/reject counts, TLS session
   success, TLS failure types per MX, all over 7/30/90/365 days.
@@ -75,8 +83,8 @@ docker compose logs web | grep -A1 "setup code"
 ```
 
 The image is `ghcr.io/jab-98/mail-insite` (amd64 and arm64), published by the
-*Publish image* workflow: `latest` from `main`, and `1.2.0` / `1.2` from version
-tags. Pin a release with `MAIL_INSITE_VERSION=1.2.0` in `.env`. Upgrade with
+*Publish image* workflow: `latest` from `main`, and `1.3.0` / `1.3` from version
+tags. Pin a release with `MAIL_INSITE_VERSION=1.3.0` in `.env`. Upgrade with
 `docker compose pull && docker compose up -d`.
 
 ### Proxmox LXC
@@ -260,6 +268,26 @@ carries the web app.
 **Let's Encrypt without port 80.** In Settings, TLS certificate, choose
 *DNS record through Cloudflare*. Certbot then proves ownership with a TXT record
 using the Cloudflare token, so `ACME_HTTP_PORT` can be removed.
+
+## Updates
+
+Settings, Updates shows the running version and checks GitHub (daily, or with
+*Check for updates*).
+
+**Proxmox/LXC install.** *Update now* updates in place and shows the log while
+it runs. The web app only drops a request file in `/var/lib/mail-insite`; the
+root `mail-insite-update.path` unit picks it up and runs
+`deploy/lxc/update-runner.sh`, which fetches the latest code and runs the
+installer with `--update`. Settings and data are kept. Turn on *Install new
+versions automatically* to do this when a new version number is released.
+Installs from before 1.3.0 get the update units the next time they are updated
+from the command line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/lxc/install.sh | bash -s -- --update
+```
+
+**Docker.** Run `docker compose pull && docker compose up -d` on the Docker host.
 
 ## Alerts
 
