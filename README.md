@@ -63,6 +63,40 @@ The image is `ghcr.io/jab-98/mail-insite` (amd64 and arm64), published by the
 tags. Pin a release with `MAIL_INSITE_VERSION=1.1.0` in `.env`. Upgrade with
 `docker compose pull && docker compose up -d`.
 
+### Proxmox LXC
+
+On the Proxmox host, as root:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/proxmox/create-lxc.sh)"
+```
+
+This creates an unprivileged Debian 12 container (2 cores, 2 GB RAM, 8 GB disk,
+DHCP on `vmbr0`), installs Mail Insite natively (PostgreSQL, Python, two systemd
+services, no Docker) and prints the address and setup code. Options include
+`--id`, `--ip 192.0.2.20/24 --gw 192.0.2.1`, `--storage`, `--bridge`, `--vlan`,
+`--os debian-13`, `--cloudflare-token` and `--docker` (runs the published image
+with Docker inside the container instead). See the top of the script for all of them.
+
+Already have a Debian or Ubuntu container or VM? Run the installer in it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/lxc/install.sh | bash
+```
+
+| | Native install |
+|---|---|
+| Code | `/opt/mail-insite` |
+| Settings | `/etc/mail-insite/mail-insite.env` (database URL, ports) |
+| Data | `/var/lib/mail-insite` (certificates, Let's Encrypt) |
+| Services | `mail-insite-web` (8080, and 80 for Let's Encrypt), `mail-insite-smtp` (25, 465) |
+| Setup code | `journalctl -u mail-insite-web \| grep "setup code"` |
+| Update | `bash /opt/mail-insite/src/deploy/lxc/install.sh --update` |
+
+The installer stops Postfix (included in Proxmox's Debian templates) so port 25
+is free; pass `--keep-mta` to leave it. Forward TCP 25, 465 and 80 from your
+router or firewall to the container.
+
 ### Build from source
 
 ```bash

@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Mail Insite: native install for Debian 12/13 or Ubuntu 22.04+ (Proxmox LXC, VM or bare metal).
+# No Docker: PostgreSQL, a Python virtualenv and two systemd services.
+#
+#   bash install.sh                      install the latest code from main
+#   bash install.sh --version v1.1.0     install a release tag
+#   bash install.sh --update             update an existing install and restart
+#   bash install.sh --cloudflare-token T also install Cloudflare Tunnel (cloudflared)
+#
+# Layout
+#   /opt/mail-insite            code and virtualenv
+#   /etc/mail-insite/mail-insite.env   settings (database URL, ports)
+#   /var/lib/mail-insite        certificates, Let's Encrypt state, logo
+#   mail-insite-web.service     dashboard on :8080 (+ :80 for Let's Encrypt)
+#   mail-insite-smtp.service    SMTP on :25 (STARTTLS) and :465 (TLS)
+set -euo pipefail
+
+REPO="${MAIL_INSITE_REPO:-https://github.com/JAB-98/Mail-Insite.git}"
+VERSION="main"
+UPDATE=0
+CF_TOKEN=""
+KEEP_MTA=0
+NO_SYSTEMD=0   # for testing in plain containers
+
+APP_DIR=/opt/mail-insite
+ETC_DIR=/etc/mail-insite
+ENV_FILE=$ETC_DIR/mail-insite.env
+DATA_DIR=/var/lib/mail-insite
+SVC_USER=mail-insite
+
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) VERSION="$2"; shift 2 ;;
+    --repo) REPO="$2"; shift 2 ;;
+    --update) UPDATE=1; shift ;;
+    --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
+    --keep-mta) KEEP_MTA=1; shift ;;
+    --no-systemd) NO_SYSTEMD=1; shift ;;
+    -h|--help) usage ;;
+    *) echo "Unknown option: $1" >&2; usage 1 ;;
+  esac
+done
+
+say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mWarning:\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "Run as root."
+command -v apt-get >/dev/null || die "This installer supports Debian and Ubuntu."
+export DEBIAN_FRONTEND=noninteractive
+
+# ------------------------------------------------------------------ packages
+say "Installing packages"
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends \
+  ca-certificates curl git python3 python3-venv python3-dev postgresql openssl >/dev/null
+PY_OK=$(python3 -c 'import sys; print(int(sys.version_info >= (3, 11)))')
+[ "$PY_OK" = 1 ] || die "Python 3.11 or newer is needed (Debian 12+ or Ubuntu 23.04+)."
+
+# Port 25 must be free. Proxmox Debian templates ship Postfix for local mail.
+if [ "$KEEP_MTA" -eq 0 ]; then
+  for mta in postfix exim4; do
+    if systemctl list-unit-files "$mta.service" >/dev/null 2>&1 && systemctl is-enabled "$mta" >/dev/null 2>&1; then
+      warn "Stopping and disabling $mta so Mail Insite can receive reports on port 25 (use --keep-mta to skip)."
+      systemctl disable --now "$mta" >/dev/null 2>&1 || true
+    fi
+  done
+fi
+
+# ------------------------------------------------------------------ user and folders
+id "$SVC_USER" >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$SVC_USER"
+install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$DATA_DIR"
+install -d -o root -g "$SVC_USER" -m 0750 "$ETC_DIR"
+
+# ------------------------------------------------------------------ code
+say "Fetching Mail Insite ($VERSION)"
+if [ -d "$APP_DIR/src/.git" ]; then
+  git -C "$APP_DIR/src" fetch -q --depth 1 origin "$VERSION"
+  git -C "$APP_DIR/src" checkout -q -f FETCH_HEAD
+elif [ "$UPDATE" -eq 1 ]; then
+  die "No existing install in $APP_DIR."
+else
+  install -d "$APP_DIR"
+  git clone -q --depth 1 --branch "$VERSION" "$REPO" "$APP_DIR/src"
+fi
+COMMIT=$(git -C "$APP_DIR/src" rev-parse HEAD)
+APP_VERSION=$(cat "$APP_DIR/src/VERSION")
+
+say "Installing Python packages"
+[ -x "$APP_DIR/venv/bin/python" ] || python3 -m venv "$APP_DIR/venv"
+"$APP_DIR/venv/bin/pip" install -q --upgrade pip
+if ! "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/src/requirements.txt"; then
+  warn "Some packages need compiling here; installing build tools and retrying."
+  apt-get install -y -qq --no-install-recommends build-essential pkg-config \
+    libxml2-dev libxmlsec1-dev libxmlsec1-openssl >/dev/null
+  "$APP_DIR/venv/bin/pip" install -q --no-binary xmlsec,lxml -r "$APP_DIR/src/requirements.txt"
+fi
+
+# ------------------------------------------------------------------ database
+if [ "$NO_SYSTEMD" -eq 1 ]; then
+  pg_ctlcluster "$(ls /etc/postgresql | sort -V | tail -1)" main start 2>/dev/null || true
+else
+  systemctl enable --now postgresql >/dev/null
+fi
+for _ in $(seq 1 30); do su - postgres -c "pg_isready -q" && break; sleep 1; done
+
+if [ ! -f "$ENV_FILE" ]; then
+  say "Creating database"
+  DB_PASS=$(openssl rand -hex 24)
+  su - postgres -c "psql -q -v ON_ERROR_STOP=1" <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'mail_insite') THEN
+    CREATE ROLE mail_insite LOGIN PASSWORD '$DB_PASS';
+  ELSE
+    ALTER ROLE mail_insite PASSWORD '$DB_PASS';
+  END IF;
+END \$\$;
+SQL
+  su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='mail_insite'\"" | grep -q 1 \
+    || su - postgres -c "createdb -O mail_insite mail_insite"
+
+  umask 027
+  cat > "$ENV_FILE" <<ENV
+# Mail Insite settings. Restart both services after a change:
+#   systemctl restart mail-insite-web mail-insite-smtp
+DATABASE_URL=postgresql+psycopg://mail_insite:$DB_PASS@127.0.0.1:5432/mail_insite
+DATA_DIR=$DATA_DIR
+# Web dashboard. ACME_HTTP_PORT answers Let's Encrypt HTTP-01 checks; 0 turns it off.
+WEB_HOST=0.0.0.0
+WEB_PORT=8080
+ACME_HTTP_PORT=80
+# SMTP receiver: 25 = SMTP with STARTTLS, 465 = implicit TLS (0 turns it off).
+SMTP_PORT=25
+SMTPS_PORT=465
+SMTP_PUBLIC_PORT=25
+SMTPS_PUBLIC_PORT=465
+STORE_RAW_MESSAGES=true
+# DNS servers for the record checkers, e.g. 1.1.1.1,8.8.8.8 (default: system resolver)
+DNS_RESOLVERS=
+ENV
+  chgrp "$SVC_USER" "$ENV_FILE"
+  chmod 0640 "$ENV_FILE"
+fi
+
+# Build info shown in the footer and About page
+sed -i '/^APP_VERSION=\|^BUILD_COMMIT=\|^BUILD_DATE=\|^SOURCE_URL=/d' "$ENV_FILE"
+cat >> "$ENV_FILE" <<ENV
+APP_VERSION=$APP_VERSION
+BUILD_COMMIT=$COMMIT
+BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+SOURCE_URL=${REPO%.git}
+ENV
+
+# ------------------------------------------------------------------ services
+if [ "$NO_SYSTEMD" -eq 0 ]; then
+  say "Installing services"
+  for svc in web smtp; do
+    if [ "$svc" = web ]; then
+      desc="Mail Insite web dashboard"; cmd="$APP_DIR/venv/bin/python -m app.serve"
+    else
+      desc="Mail Insite SMTP receiver (DMARC and TLS-RPT reports)"; cmd="$APP_DIR/venv/bin/python -m app.smtp_server"
+    fi
+    cat > "/etc/systemd/system/mail-insite-$svc.service" <<UNIT
+[Unit]
+Description=$desc
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=$SVC_USER
+Group=$SVC_USER
+WorkingDirectory=$APP_DIR/src
+EnvironmentFile=$ENV_FILE
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=$APP_DIR/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=$cmd
+Restart=always
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=$DATA_DIR
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  done
+  systemctl daemon-reload
+  systemctl enable -q mail-insite-web mail-insite-smtp
+  systemctl restart mail-insite-web mail-insite-smtp
+fi
+
+# ------------------------------------------------------------------ Cloudflare Tunnel
+if [ -n "$CF_TOKEN" ]; then
+  say "Installing Cloudflare Tunnel"
+  install -d -m 0755 /usr/share/keyrings
+  curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+  echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
+    > /etc/apt/sources.list.d/cloudflared.list
+  apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null
+  cloudflared service uninstall >/dev/null 2>&1 || true
+  cloudflared service install "$CF_TOKEN"
+  say "Tunnel installed. In Cloudflare, point the tunnel's public hostname at http://localhost:8080"
+fi
+
+# ------------------------------------------------------------------ done
+[ "$NO_SYSTEMD" -eq 1 ] && { say "Installed (no systemd). Start: cd $APP_DIR/src && set -a && . $ENV_FILE && $APP_DIR/venv/bin/python -m app.serve"; exit 0; }
+
+for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:8080/healthz" >/dev/null 2>&1 && break; sleep 1; done
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+echo
+if [ "$UPDATE" -eq 1 ]; then
+  say "Updated to $APP_VERSION ($(echo "$COMMIT" | cut -c1-7))."
+else
+  CODE=$(journalctl -u mail-insite-web --no-pager -o cat 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3 || true)
+  say "Mail Insite $APP_VERSION is running."
+  echo "    Open:        http://${IP:-<this host>}:8080"
+  [ -n "$CODE" ] && echo "    Setup code:  $CODE"
+  echo "    Setup code later:  journalctl -u mail-insite-web | grep 'setup code'"
+  echo "    Update later:      bash $APP_DIR/src/deploy/lxc/install.sh --update"
+fi

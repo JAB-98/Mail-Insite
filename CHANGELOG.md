@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Docker image published to `ghcr.io/jab-98/mail-insite` (amd64 and arm64) by a GitHub workflow, with a ready-to-run `deploy/docker-compose.yml`.
+* Proxmox LXC support: `deploy/proxmox/create-lxc.sh` creates a container and installs the app; `deploy/lxc/install.sh` installs natively on Debian/Ubuntu with systemd services.
+* `python -m app.serve` runs the web app on the web port and the Let's Encrypt port in one process.
+
 ## 1.1.0 (2026-12-01)
 
 * Multiple users with viewer, editor and admin roles, optionally limited to chosen customers.
