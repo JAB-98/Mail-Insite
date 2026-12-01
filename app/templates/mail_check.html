@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tool_tabs, finding_icon %}
+{% set titles = {'spf': 'Check an SPF record', 'dkim': 'Check DKIM keys', 'bimi': 'Check a BIMI record', 'mtasts': 'Check MTA-STS'} %}
+{% set subs = {
+  'spf': 'Follows every include, counts DNS lookups against the limit of 10, and lists every IP address the record allows.',
+  'dkim': 'Looks up DKIM public keys by selector and checks their type and strength. Leave selectors empty to try common ones and any seen in your reports.',
+  'bimi': 'Brand Indicators for Message Identification shows your logo in supporting inboxes. It needs DMARC at enforcement, an SVG Tiny PS logo and usually a mark certificate.',
+  'mtasts': 'MTA-STS tells senders to require TLS when delivering to your MX hosts. It needs a DNS record and a policy file served over HTTPS at mta-sts.your-domain.'} %}
+{% block title %}{{ titles[kind] }} · {{ s.app_name }}{% endblock %}
+{% macro findings(list) -%}
+<ul class="findings">{% for f in list %}<li>{{ finding_icon(f.level) }} <span>{{ f.message }}</span></li>{% endfor %}</ul>
+{%- endmacro %}
+{% macro status_head(result, label) -%}
+<div class="sub">
+  {% if result.status == 'ok' %}<span class="pill good">✓ Looks good</span>
+  {% elif result.status == 'warning' %}<span class="pill warn">! Works, with warnings</span>
+  {% elif result.status == 'missing' %}<span class="pill bad">✕ No {{ label }} found</span>
+  {% else %}<span class="pill bad">✕ Problems found</span>{% endif %}
+</div>
+{%- endmacro %}
+{% macro spf_node(n) -%}
+<li>
+  <span class="mono">{% if n.via %}<span class="muted">{{ n.via }} →</span> {% endif %}<strong>{{ n.domain }}</strong></span>
+  {% if n.lookups %}<span class="pill">{{ n.lookups }} lookup{{ 's' if n.lookups != 1 }}</span>{% endif %}
+  {% if n.record %}<div class="rec-value" style="font-size:12px">{{ n.record }}</div>{% endif %}
+  {% for e in n.errors %}<div class="bad" style="font-size:12px">{{ e }}</div>{% endfor %}
+  {% if n.children %}<ul class="tree">{% for c in n.children %}{{ spf_node(c) }}{% endfor %}</ul>{% endif %}
+</li>
+{%- endmacro %}
+{% block content %}
+{{ tool_tabs('check', kind, result.domain if result and result.domain else '', s) }}
+<div class="head"><div><h1>{{ titles[kind] }}</h1><div class="sub">{{ subs[kind] }}</div></div></div>
+<div class="card">
+  <form class="inline" method="get" style="flex-wrap:wrap">
+    <input type="text" name="domain" value="{{ domain }}" placeholder="example.com" required autofocus style="min-width:260px" aria-label="Domain">
+    {% if kind == 'dkim' %}<input type="text" name="selectors" value="{{ selectors }}" placeholder="Selectors, e.g. selector1, google (optional)" style="min-width:260px" aria-label="Selectors">{% endif %}
+    {% if kind == 'bimi' %}<input type="text" name="selector" value="{{ selector }}" placeholder="default" style="width:120px" aria-label="BIMI selector">{% endif %}
+    <button class="primary">Check</button>
+  </form>
+</div>
+
+{% if result %}
+{% if result.error %}
+<div class="card"><span class="pill bad">✕ error</span> {{ result.error }}</div>
+{% else %}
+
+{% if kind == 'spf' %}
+<div class="card">
+  <h2 style="margin:0">{{ result.domain }}</h2>{{ status_head(result, 'SPF record') }}
+  {% for r in result.records %}<pre class="record">{{ r }}</pre>{% endfor %}
+  {% if result.records %}<div class="tiles" style="margin-top:12px">
+    <div class="tile"><div class="k">DNS lookups</div><div class="v {{ 'bad' if result.lookups > 10 else ('warn' if result.lookups >= 8 else '') }}">{{ result.lookups }} / 10</div></div>
+    <div class="tile"><div class="k">Void lookups</div><div class="v {{ 'bad' if result.void_lookups > 2 }}">{{ result.void_lookups }} / 2</div></div>
+    <div class="tile"><div class="k">Allowed IP ranges</div><div class="v">{{ result.flattened|length }}</div></div>
+    <div class="tile"><div class="k">Unlisted servers</div><div class="v">{{ {'-': 'Fail', '~': 'Soft fail', '?': 'Neutral', '+': 'Pass (!)'}.get(result.all_qualifier, 'Not set') }}</div></div>
+  </div>{% endif %}
+</div>
+<div class="grid2">
+  <div class="card"><h2>Findings</h2>{{ findings(result.findings) }}</div>
+  {% if result.tree %}<div class="card"><h2>Include tree</h2><ul class="tree root">{{ spf_node(result.tree) }}</ul></div>{% endif %}
+</div>
+{% if result.flattened %}
+<div class="card">
+  <h2>Flattened record</h2>
+  <p class="muted" style="margin-top:0">Every address the record allows today, written out with no lookups. Flattening fixes a lookup count over 10, but the addresses go stale when providers change them, so re-check regularly. Usually it's better to remove unused includes first.</p>
+  {% for r in result.flat_records() %}<div class="rec-value"><span>{{ r }}</span> <button type="button" class="copy" data-copy-text="{{ r }}">Copy</button></div>{% endfor %}
+  {% if result.flat_records()|length > 1 %}<p class="muted">Too long for one record: publish the first part at the domain and the others at sub-names (for example <code>_spf1.{{ result.domain }}</code>), linked with <code>include:</code>.</p>{% endif %}
+</div>
+{% endif %}
+
+{% elif kind == 'dkim' %}
+<div class="card">
+  <h2 style="margin:0">{{ result.domain }}</h2>{{ status_head(result, 'DKIM key') }}
+  {{ findings(result.findings) }}
+  <p class="muted" style="margin-bottom:0">Tried {{ result.selectors_tried|length }} selector{{ 's' if result.selectors_tried|length != 1 }}{% if result.keys %}; found {{ result.keys|map(attribute='selector')|join(', ') }}{% endif %}.</p>
+</div>
+{% for k in result.keys %}
+<div class="card">
+  <h3 style="margin-top:0">{{ k.selector }} <span class="pill">{{ k.key_type|upper }}{% if k.bits %} · {{ k.bits }} bits{% endif %}</span></h3>
+  <div class="sub mono">{{ k.name }}</div>
+  <pre class="record" style="white-space:pre-wrap;word-break:break-all">{{ k.record }}</pre>
+  {{ findings(k.findings) }}
+</div>
+{% endfor %}
+
+{% elif kind == 'bimi' %}
+<div class="card">
+  <h2 style="margin:0">{{ result.domain }}</h2>{{ status_head(result, 'BIMI record') }}
+  {% if result.record %}<div class="sub">TXT at <code>{{ result.selector }}._bimi.{{ result.domain }}</code></div><pre class="record">{{ result.record }}</pre>{% endif %}
+  {{ findings(result.findings) }}
+</div>
+{% elif kind == 'mtasts' %}
+<div class="card">
+  <h2 style="margin:0">{{ result.domain }}</h2>{{ status_head(result, 'MTA-STS record') }}
+  {% if result.record %}<div class="sub">TXT at <code>_mta-sts.{{ result.domain }}</code></div><pre class="record">{{ result.record }}</pre>{% endif %}
+  {{ findings(result.findings) }}
+  {% if result.mx_hosts %}<p class="muted" style="margin-bottom:0">MX hosts: {{ result.mx_hosts|join(', ') }}</p>{% endif %}
+</div>
+{% if result.policy_text %}<div class="card"><h2>Policy file</h2><div class="sub">{{ result.policy_url }}</div><pre class="record">{{ result.policy_text }}</pre></div>{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% if kind == 'bimi' %}
+<form class="card stack" method="get">
+  <h2>Build a BIMI record</h2>
+  <input type="hidden" name="domain" value="{{ domain }}"><input type="hidden" name="selector" value="{{ selector }}">
+  <label>Logo URL <small>An https:// link to the SVG Tiny PS logo</small><input type="url" name="logo" value="{{ logo }}" placeholder="https://example.com/bimi/logo.svg"></label>
+  <label>Mark certificate URL <small>Optional: the https:// link to your VMC or CMC (.pem)</small><input type="url" name="vmc" value="{{ vmc }}" placeholder="https://example.com/bimi/vmc.pem"></label>
+  <button>Build</button>
+  {% if built %}<div class="sub" style="margin-top:12px">TXT at <code>{{ selector or 'default' }}._bimi.{{ domain or 'your-domain' }}</code></div>
+  <div class="rec-value"><span>{{ built }}</span> <button type="button" class="copy" data-copy-text="{{ built }}">Copy</button></div>{% endif %}
+</form>
+{% endif %}
+{% if kind == 'mtasts' and built_policy %}
+<div class="card">
+  <h2>Set up MTA-STS</h2>
+  <form class="inline" method="get" style="margin-bottom:10px"><input type="hidden" name="domain" value="{{ domain }}">
+    <label>Mode <select name="mode" onchange="this.form.submit()"><option value="testing" {{ 'selected' if mode != 'enforce' }}>testing</option><option value="enforce" {{ 'selected' if mode == 'enforce' }}>enforce</option></select></label></form>
+  <ol style="padding-left:18px;margin:0">
+    <li>Serve this file as <code>text/plain</code> at <code>https://mta-sts.{{ result.domain }}/.well-known/mta-sts.txt</code> (with a valid certificate for that name):
+      <pre class="record">{{ built_policy }}</pre></li>
+    <li>Publish TXT <code>_mta-sts.{{ result.domain }}</code>: <span class="rec-value"><span>v=STSv1; id={{ now_id }};</span></span> and change the id whenever the file changes.</li>
+    <li>Start in testing mode with a TLS-RPT record, watch the TLS reports here, then switch to enforce.</li>
+  </ol>
+</div>
+{% endif %}
+{% endblock %}

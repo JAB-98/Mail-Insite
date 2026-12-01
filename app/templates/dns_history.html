@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}DNS history for {{ domain.name }} · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/domains/{{ domain.name }}">{{ domain.name }}</a></div><h1>DNS history</h1>
+  <div class="sub">Mail records are checked every {{ s.dns_check_hours }} hours and every change is kept here.</div></div>
+  {% if me and me.has_role('editor') %}<form method="post" action="/domains/{{ domain.name }}/dns-check"><button>Check now</button></form>{% endif %}
+</div>
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
+<div class="grid2">
+  <div class="card">
+    <h2>Current problems</h2>
+    {% if snap %}
+      <p class="muted" style="margin-top:0">Checked {{ snap.checked_at.strftime('%Y-%m-%d %H:%M') }} UTC.{% if snap.error %} Some look-ups failed: {{ snap.error }}{% endif %}</p>
+      {% if snap.problems %}
+      <ul class="findings">{% for p in snap.problems %}<li>{% if p.level == 'critical' %}<span class="pill bad">✕</span>{% else %}<span class="pill warn">!</span>{% endif %}
+        <span>{{ p.text }}{% if p.fix %}<div class="rec-value" style="font-size:12px">{{ p.fix }}</div>{% endif %}</span></li>{% endfor %}</ul>
+      {% else %}<p style="margin:0"><span class="pill good">✓ No problems</span></p>{% endif %}
+    {% else %}<div class="empty">Not checked yet.</div>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Records now</h2>
+    {% if snap and snap.records %}
+    <div class="tbl-wrap"><table class="rec-table"><tbody>
+      {% for key, vals in snap.records|dictsort %}
+      <tr><td class="mono" style="font-size:12px">{{ key }}</td><td class="rec-value" style="font-size:12px">{{ vals|join(' | ') or '(none)' }}</td></tr>
+      {% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty">Not checked yet.</div>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h2>Changes</h2>
+  {% if changes %}
+  <div class="tbl-wrap"><table class="rec-table">
+    <thead><tr><th>When (UTC)</th><th>Record</th><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+    {% for c in changes %}
+    <tr><td class="muted" style="white-space:nowrap">{{ c.detected_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td class="mono" style="font-size:12px">{{ c.name }} {{ c.rtype }}</td>
+      <td class="rec-cur">{{ (c.old or [])|join(' | ') or '(none)' }}</td>
+      <td class="rec-value" style="font-size:12px">{{ (c.new or [])|join(' | ') or '(removed)' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No changes recorded yet.</div>{% endif %}
+</div>
+{% endblock %}

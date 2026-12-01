@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
+{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table %}
 {% block title %}{{ customer.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head">
@@ -39,7 +39,8 @@
   </table></div>
   {% else %}<div class="empty">No domains yet. <a href="/customers/{{ customer.id }}/dns">Add domains</a>.</div>{% endif %}
 </div>
-{% if s.dmarc_enabled %}<div class="card"><h2>Top sending sources</h2>{{ sources_table(sources) }}</div>{% endif %}
+{% if s.dmarc_enabled %}<div class="card"><h2>Sending services</h2>{{ services_table(services) }}</div>
+<div class="card"><h2>Top sending sources</h2>{{ sources_table(sources, infos) }}</div>{% endif %}
 {% if me and me.has_role('editor') %}
 <div class="grid2">
   <form class="card stack" method="post" action="/customers/{{ customer.id }}/edit">
@@ -51,6 +52,8 @@
     <label>Cloudflare API token for this customer <small>{% if customer.cloudflare_api_token %}A token is saved. Leave blank to keep it.{% else %}Optional. Used for this customer's zones instead of the token in Settings, for example when their Cloudflare account is separate.{% endif %}</small>
       <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if customer.cloudflare_api_token else '' }}"></label>
     {% if customer.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove this customer's token</span></label>{% endif %}
+    <label>Autotask company ID <small>Optional. Alert tickets for this customer's domains go to this company instead of the default in Settings.</small>
+      <input type="text" name="autotask_company_id" value="{{ customer.autotask_company_id or '' }}" inputmode="numeric" pattern="[0-9]*" maxlength="30"></label>
     {% if customer.itglue_org_id %}<p class="muted" style="margin-top:0">Linked to IT Glue organisation {{ customer.itglue_org_id }}.</p>{% endif %}
     <button class="primary">Save</button>
   </form>

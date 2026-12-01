@@ -1,0 +1,111 @@
+"""Background jobs in the web process: DNS checks, sender look-ups and alerts.
+
+Every minute the loop checks what is due:
+* DNS check of every domain, every `dns_check_hours` (default daily);
+* reverse-DNS/network look-ups for new sending IPs, every 15 minutes;
+* alert rules and notifications, every 15 minutes.
+A failing job is logged and becomes a "Background job failed" alert.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+
+from . import alerts, dns_watch, integrations, senders
+from . import db as dbmod
+from . import settings as app_settings
+from .models import Record, Report, SourceInfo
+
+log = logging.getLogger("dmarc.jobs")
+ALERT_EVERY = timedelta(minutes=15)
+_lock = threading.Lock()
+
+
+def _parse(ts: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(ts) if ts else None
+    except ValueError:
+        return None
+
+
+def _due(last: str, every: timedelta, now: datetime) -> bool:
+    t = _parse(last)
+    return t is None or now - t >= every
+
+
+def run_dns(db, s, now=None) -> tuple[int, int]:
+    now = now or datetime.now(timezone.utc)
+    res = dns_watch.run_all(db, s, integrations.LOOKUP, now)
+    app_settings.save(db, jobs_last_dns=now.isoformat(timespec="seconds"))
+    log.info("DNS check: %s domains, %s changes", *res)
+    return res
+
+
+def enrich_senders(db, now=None, limit: int = 300) -> int:
+    """Look up the busiest sending IPs of the last 30 days that we know nothing about yet."""
+    now = now or datetime.now(timezone.utc)
+    known = select(SourceInfo.ip)
+    q = (select(Record.source_ip).join(Report, Record.report_pk == Report.id)
+         .where(Report.date_begin >= now - timedelta(days=30), Record.source_ip.not_in(known))
+         .group_by(Record.source_ip).order_by(func.sum(Record.count).desc()).limit(limit))
+    ips = list(db.scalars(q))
+    if ips:
+        senders.describe(db, ips, integrations.LOOKUP, budget=60)
+    return len(ips)
+
+
+def run_alerts(db, s, now=None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    res = alerts.run(db, s, now)
+    app_settings.save(db, jobs_last_alerts=now.isoformat(timespec="seconds"))
+    if res["new"] or res["resolved"]:
+        log.info("Alerts: %s new, %s resolved, %s open", res["new"], res["resolved"], res["open"])
+    return res
+
+
+def tick(now: datetime | None = None, force: str | None = None) -> None:
+    """One pass of the scheduler. force='dns' or 'alerts' runs that job now."""
+    now = now or datetime.now(timezone.utc)
+    with _lock, dbmod.SessionLocal() as db:
+        s = app_settings.load(db, use_cache=False)
+        if not s.setup_complete:
+            return
+        if force == "dns" or (force is None and _due(s.jobs_last_dns, timedelta(hours=max(1, s.dns_check_hours or 24)), now)):
+            try:
+                run_dns(db, s, now)
+            except Exception as exc:
+                db.rollback()
+                log.exception("DNS check failed")
+                alerts.record_job_error("DNS check", f"{exc.__class__.__name__}: {exc}")
+        if force == "alerts" or (force is None and _due(s.jobs_last_alerts, ALERT_EVERY, now)):
+            try:
+                enrich_senders(db, now)
+            except Exception as exc:
+                db.rollback()
+                log.exception("Sender look-ups failed")
+                alerts.record_job_error("Sender look-ups", f"{exc.__class__.__name__}: {exc}")
+            try:
+                s = app_settings.load(db, use_cache=False)
+                run_alerts(db, s, now)
+            except Exception as exc:
+                db.rollback()
+                log.exception("Alert run failed")
+                alerts.record_job_error("Alerts", f"{exc.__class__.__name__}: {exc}")
+
+
+def start(stop: threading.Event, interval: int = 60) -> None:
+    def loop():
+        if stop.wait(30):
+            return
+        while True:
+            try:
+                tick()
+            except Exception:
+                log.exception("Scheduler error")
+            if stop.wait(interval):
+                return
+
+    threading.Thread(target=loop, name="jobs", daemon=True).start()

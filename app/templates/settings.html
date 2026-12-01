@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields %}
+{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields, tunnel_fields %}
 {% block title %}Settings · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus sign-in, SSO and integrations.</div></div></div>
 <nav class="section-nav" aria-label="Settings sections">
-  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#api">API</a>
+  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#access">Sign-in and users</a><a href="#saml">SAML SSO</a><a href="#integrations">Integrations</a><a href="#tunnel">Cloudflare Tunnel</a><a href="#alerts">Alerts</a><a href="#api">API</a>
 </nav>
 {% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
 {{ errors_box(errors) }}
@@ -112,12 +112,90 @@
       <button class="primary">Save</button>
       {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a></p>{% endif %}
     </form>
+    <form class="card stack" id="tunnel" method="post" action="/settings/tunnel">
+      <h2>Cloudflare Tunnel</h2>
+      {{ tunnel_fields(s, tunnel) }}
+      <button class="primary">Save</button>
+    </form>
     <div class="card" id="api">
       <h2>API access</h2>
       <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
       <details><summary>Show token</summary><div class="rec-value" style="margin-top:6px"><span id="api-token">{{ s.api_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></details>
       <form method="post" action="/settings/api-token" style="margin-top:10px"><button>Create a new token</button></form>
     </div>
+  </div>
+</div>
+<h2 class="section" id="alerts">Alerts</h2>
+<div class="grid2">
+  <form class="card stack" method="post" action="/settings/alerts">
+    <h2>What to watch</h2>
+    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if s.alerts_enabled }}> <span>Send alerts<small>Checks run every 15 minutes. Alerts always show on the <a href="/alerts">Alerts</a> page; this turns on email and Autotask.</small></span></label>
+    {% for key, label in ALERT_RULES.items() %}
+    <label class="check" style="margin-bottom:6px"><input type="checkbox" name="rule_{{ key }}" {{ 'checked' if s.rule_on(key) }}> <span>{{ label }}</span></label>
+    {% endfor %}
+    <details style="margin:10px 0 14px"><summary>Thresholds</summary>
+      <div class="stack" style="margin-top:10px">
+        <label>Alert when DMARC pass rate is below (%)<input type="number" name="alert_pass_threshold" value="{{ s.alert_pass_threshold }}" min="1" max="100"></label>
+        <label>…over the last (days)<input type="number" name="alert_pass_days" value="{{ s.alert_pass_days }}" min="1" max="90"></label>
+        <label>…and at least this many messages<input type="number" name="alert_min_messages" value="{{ s.alert_min_messages }}" min="0"></label>
+        <label>Failing messages from one service in 3 days<input type="number" name="alert_sender_min" value="{{ s.alert_sender_min }}" min="1"></label>
+        <label>TLS failure rate above (%)<input type="number" name="alert_tls_threshold" value="{{ s.alert_tls_threshold }}" min="1" max="100"></label>
+        <label>No reports for (days)<input type="number" name="alert_no_report_days" value="{{ s.alert_no_report_days }}" min="1" max="60"></label>
+        <label>Check every domain's DNS every (hours)<input type="number" name="dns_check_hours" value="{{ s.dns_check_hours }}" min="1" max="168"></label>
+      </div>
+    </details>
+    <button class="primary">Save</button>
+    <p class="muted" style="margin-bottom:0">Last DNS check: {{ s.jobs_last_dns.replace('T', ' ')[:16] or 'not yet' }} · Last alert run: {{ s.jobs_last_alerts.replace('T', ' ')[:16] or 'not yet' }} (UTC)</p>
+  </form>
+  <div>
+    <form class="card stack" method="post" action="/settings/email">
+      <h2>Email</h2>
+      <label class="check"><input type="checkbox" name="alert_email_enabled" {{ 'checked' if s.alert_email_enabled }}> <span>Email new alerts<small>One email per check run, listing every new alert.</small></span></label>
+      <label>Send to <small>Comma separated</small><input type="text" name="alert_email_to" value="{{ s.alert_email_to }}" placeholder="noc@example.com"></label>
+      <label>Minimum severity
+        <select name="alert_email_min_severity">{% for v in ['info', 'warning', 'critical'] %}<option value="{{ v }}" {{ 'selected' if s.alert_email_min_severity == v }}>{{ v|capitalize }}</option>{% endfor %}</select></label>
+      <label class="check"><input type="checkbox" name="alert_email_resolved" {{ 'checked' if s.alert_email_resolved }}> <span>Also email when emailed alerts clear</span></label>
+      <h3 style="margin:6px 0 0">Outgoing mail server</h3>
+      <p class="muted" style="margin:0">The built-in SMTP server only receives. Use your mail provider's submission server, for example smtp.office365.com port 587 or smtp.gmail.com port 587.</p>
+      <label>SMTP server<input type="text" name="relay_host" value="{{ s.relay_host }}" placeholder="smtp.office365.com"></label>
+      <label>Port<input type="number" name="relay_port" value="{{ s.relay_port }}" min="1" max="65535"></label>
+      <label>Security
+        <select name="relay_security">{% for v, l in [('starttls', 'STARTTLS (587)'), ('ssl', 'TLS from the start (465)'), ('none', 'None (internal relay only)')] %}<option value="{{ v }}" {{ 'selected' if s.relay_security == v }}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Username <small>Leave blank for a relay that doesn't need sign-in</small><input type="text" name="relay_username" value="{{ s.relay_username }}" autocomplete="off"></label>
+      <label>Password <small>{{ 'Saved. Leave blank to keep it.' if s.relay_password else '' }}</small><input type="password" name="relay_password" autocomplete="new-password" placeholder="{{ '••••••••' if s.relay_password else '' }}"></label>
+      {% if s.relay_password %}<label class="check"><input type="checkbox" name="clear_relay_password"> <span>Remove the saved password</span></label>{% endif %}
+      <label>From address <small>Defaults to the username</small><input type="text" name="alert_email_from" value="{{ s.alert_email_from }}" placeholder="alerts@example.com"></label>
+      <div class="actions" style="justify-content:flex-start"><button class="primary">Save</button><button formaction="/settings/alerts/test-email" formnovalidate>Send a test email</button></div>
+      <p class="muted" style="margin:0">Save first, then test.</p>
+    </form>
+    <form class="card stack" method="post" action="/settings/autotask">
+      <h2>Autotask PSA</h2>
+      <label class="check"><input type="checkbox" name="autotask_enabled" {{ 'checked' if s.autotask_enabled }}> <span>Create a ticket for each new alert<small>One ticket per alert, on the customer's Autotask company (set on each customer) or the default below. A note is added when the alert clears.</small></span></label>
+      <label>Minimum severity
+        <select name="autotask_min_severity">{% for v in ['info', 'warning', 'critical'] %}<option value="{{ v }}" {{ 'selected' if s.autotask_min_severity == v }}>{{ v|capitalize }}</option>{% endfor %}</select></label>
+      <label>API user name <small>An API-only user (Admin, Resources, Security level "API User")</small><input type="text" name="autotask_username" value="{{ s.autotask_username }}" autocomplete="off" placeholder="abc123@example.com"></label>
+      <label>Secret <small>{{ 'Saved. Leave blank to keep it.' if s.autotask_secret else '' }}</small><input type="password" name="autotask_secret" autocomplete="new-password" placeholder="{{ '••••••••' if s.autotask_secret else '' }}"></label>
+      <label>API tracking identifier (integration code) <small>{{ 'Saved. Leave blank to keep it.' if s.autotask_integration_code else 'From the API user, "Tracking identifier"' }}</small><input type="password" name="autotask_integration_code" autocomplete="off" placeholder="{{ '••••••••' if s.autotask_integration_code else '' }}"></label>
+      <label>Zone URL <small>Found automatically when you test the connection</small><input type="url" name="autotask_zone_url" value="{{ s.autotask_zone_url }}" placeholder="https://webservices15.autotask.net/ATServicesRest/"></label>
+      <label>Default company ID <small>Used when the customer has none. 0 is your own company.</small><input type="text" name="autotask_company_id" value="{{ s.autotask_company_id }}" inputmode="numeric"></label>
+      <details><summary>Ticket fields</summary><div class="stack" style="margin-top:10px">
+        <label>Queue ID<input type="text" name="autotask_queue_id" value="{{ s.autotask_queue_id }}" inputmode="numeric"></label>
+        <label>Priority ID <small>Usually 1 High, 2 Medium, 3 Low, 4 Critical</small><input type="number" name="autotask_priority" value="{{ s.autotask_priority }}"></label>
+        <label>Status ID <small>1 is New</small><input type="number" name="autotask_status" value="{{ s.autotask_status }}"></label>
+        <label>Ticket type ID<input type="text" name="autotask_ticket_type" value="{{ s.autotask_ticket_type }}" inputmode="numeric"></label>
+        <label>Issue type ID<input type="text" name="autotask_issue_type" value="{{ s.autotask_issue_type }}" inputmode="numeric"></label>
+        <label>Sub-issue type ID<input type="text" name="autotask_sub_issue_type" value="{{ s.autotask_sub_issue_type }}" inputmode="numeric"></label>
+        <label>Source ID<input type="text" name="autotask_source" value="{{ s.autotask_source }}" inputmode="numeric"></label>
+        <label>Due in (hours)<input type="number" name="autotask_due_hours" value="{{ s.autotask_due_hours }}" min="1"></label>
+        <label class="check"><input type="checkbox" name="autotask_note_on_resolve" {{ 'checked' if s.autotask_note_on_resolve }}> <span>Add a note to the ticket when the alert clears</span></label>
+      </div></details>
+      <div class="actions" style="justify-content:flex-start">
+        <button class="primary">Save</button>
+        <button formaction="/settings/alerts/test-autotask" formnovalidate>Test connection</button>
+        <button formaction="/settings/alerts/test-autotask" name="ticket" value="1" formnovalidate onclick="return confirm('Create a test ticket in Autotask?')">Create a test ticket</button>
+      </div>
+      <p class="muted" style="margin:0">Save first, then test.</p>
+    </form>
   </div>
 </div>
 {% endblock %}

@@ -89,6 +89,7 @@ class Customer(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     itglue_org_id: Mapped[str | None] = mapped_column(String(50), index=True)
     cloudflare_api_token: Mapped[str | None] = mapped_column(Text)  # optional per-customer token
+    autotask_company_id: Mapped[str | None] = mapped_column(String(30))  # alerts open tickets here
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")
@@ -245,3 +246,77 @@ class TlsFailure(Base):
     failure_reason_code: Mapped[str | None] = mapped_column(Text)
 
     policy: Mapped[TlsPolicy] = relationship(back_populates="failures")
+
+
+class SourceInfo(Base):
+    """What we know about a sending IP: reverse DNS, network owner and the service it belongs to."""
+
+    __tablename__ = "source_info"
+
+    ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    ptr: Mapped[str | None] = mapped_column(String(253))
+    asn: Mapped[int | None] = mapped_column(Integer)
+    as_name: Mapped[str | None] = mapped_column(String(300))
+    country: Mapped[str | None] = mapped_column(String(2))
+    service: Mapped[str | None] = mapped_column(String(60), index=True)  # key in senders.SERVICES
+    looked_up_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DnsSnapshot(Base):
+    """Result of one scheduled DNS check of a domain."""
+
+    __tablename__ = "dns_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    records: Mapped[dict | None] = mapped_column(JSON)  # "name TYPE" -> sorted values
+    problems: Mapped[list | None] = mapped_column(JSON)  # [{key, level, text}]
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class DnsChange(Base):
+    """A record that changed between two DNS checks."""
+
+    __tablename__ = "dns_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    name: Mapped[str] = mapped_column(String(300))
+    rtype: Mapped[str] = mapped_column(String(10))
+    old: Mapped[list | None] = mapped_column(JSON)
+    new: Mapped[list | None] = mapped_column(JSON)
+
+
+SEVERITIES = ("info", "warning", "critical")
+
+
+class Alert(Base):
+    """A problem found by the alert job. Conditions stay open until they clear; events resolve at once."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(300), index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(10), default="warning")
+    title: Mapped[str] = mapped_column(String(500))
+    detail: Mapped[str | None] = mapped_column(Text)
+    domain_id: Mapped[int | None] = mapped_column(ForeignKey("domains.id", ondelete="SET NULL"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="SET NULL"), index=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(200))
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    autotask_ticket_id: Mapped[str | None] = mapped_column(String(30))
+    autotask_ticket_number: Mapped[str | None] = mapped_column(String(40))
+    notify_error: Mapped[str | None] = mapped_column(Text)
+
+    domain: Mapped[Domain | None] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+
+    @property
+    def is_open(self) -> bool:
+        return self.resolved_at is None

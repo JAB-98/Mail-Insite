@@ -20,7 +20,10 @@ from .templating import get_db, render
 router = APIRouter()
 
 # Swappable in tests: DNS lookup function and HTTP transports for the two APIs.
-LOOKUP = dr.dns_lookup
+def LOOKUP(name: str, rtype: str):  # noqa: N802 - module-level hook, replaced in tests
+    return dr.dns_lookup(name, rtype)
+
+
 ITGLUE_TRANSPORT = None
 CLOUDFLARE_TRANSPORT = None
 

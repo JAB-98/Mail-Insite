@@ -35,7 +35,14 @@ def test_first_run_wizard(db):
                                         "tlsrpt_enabled": "on", "public_ipv4": "203.0.113.5"}, follow_redirects=False)
         assert r.headers["location"] == "/setup?step=tls"
         r = c.post("/setup/tls", data={"tls_mode": "self-signed"}, follow_redirects=False)
+        assert r.headers["location"] == "/setup?step=access"
+        page = c.get("/setup?step=access").text
+        assert "Cloudflare Tunnel" in page
+        r = c.post("/setup/access", data={"public_url": "ftp://nope"})
+        assert r.status_code == 400
+        r = c.post("/setup/access", data={"public_url": "https://dmarc.example.net/"}, follow_redirects=False)
         assert r.headers["location"] == "/setup?step=dns"
+        assert settings.load(db, use_cache=False).public_url == "https://dmarc.example.net"
         assert certs.cert_info().subject == "mx.reports.example.net"
         page = c.get("/setup?step=dns").text
         assert "*._report._dmarc.reports.example.net" in page and "203.0.113.5" in page

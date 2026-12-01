@@ -14,12 +14,13 @@ RULES: list[tuple[str, str, str]] = [
     ("/users", "admin", "admin"),
     ("/mail-dns", "admin", "admin"),
     ("/integrations", "editor", "editor"),
+    ("/alerts", "viewer", "editor"),
     ("/ingest", "editor", "editor"),
     ("/api/", "viewer", "editor"),
 ]
 DEFAULT_GET, DEFAULT_POST = "viewer", "editor"
 # Paths that need access to every customer (not just assigned ones)
-UNSCOPED_ONLY = ("/settings", "/users", "/mail-dns", "/ingest", "/integrations/itglue")
+UNSCOPED_ONLY = ("/settings", "/users", "/mail-dns", "/ingest", "/integrations/itglue", "/alerts/run")
 
 
 def required_role(path: str, method: str) -> str:

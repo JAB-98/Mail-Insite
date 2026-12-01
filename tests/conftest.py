@@ -17,6 +17,18 @@ from app import db as dbmod  # noqa: E402
 PASSWORD = "correct horse battery"
 
 
+@pytest.fixture(autouse=True)
+def offline_dns(monkeypatch):
+    """Tests never touch real DNS; individual tests install their own fake zones."""
+    from app import dmarc_record as dr
+
+    def offline(name, rtype="TXT"):
+        raise dr.DnsError(f"DNS lookup for {name} failed: offline in tests")
+
+    monkeypatch.setattr(dr, "dns_lookup", offline)
+    monkeypatch.setattr(dr, "txt_lookup", offline)
+
+
 @pytest.fixture()
 def db(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)

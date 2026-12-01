@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
+{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table %}
 {% block title %}{{ domain.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head">
@@ -8,7 +8,7 @@
     <h1>{{ domain.name }}</h1>
     {% if latest %}<div class="sub">Published policy: {{ policy_pill(latest.p) }}
       {% if latest.sp %} sp={{ latest.sp }}{% endif %} · adkim={{ latest.adkim or 'r' }} · aspf={{ latest.aspf or 'r' }}{% if latest.pct is not none %} · pct={{ latest.pct }}{% endif %}</div>{% endif %}
-    <div class="sub">{% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain.name }}">Check DMARC record</a>{% endif %}{% if s.dmarc_enabled and s.tlsrpt_enabled %} · {% endif %}{% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain.name }}">Check TLS-RPT record</a>{% endif %}</div>
+    <div class="sub">{% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain.name }}">Check DMARC record</a>{% endif %}{% if s.dmarc_enabled and s.tlsrpt_enabled %} · {% endif %}{% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain.name }}">Check TLS-RPT record</a>{% endif %} · <a href="/tools/spf/check?domain={{ domain.name }}">SPF, DKIM, BIMI, MTA-STS</a> · <a href="/domains/{{ domain.name }}/dns-history">DNS history</a></div>
   </div>
   {{ range_picker(range) }}
 </div>
@@ -16,8 +16,13 @@
 {{ tiles(totals) }}
 {{ volume(chart) }}
 <div class="card">
+  <h2>Sending services</h2>
+  <p class="muted" style="margin-top:0">Senders grouped by the service they belong to, found from reverse DNS, network owner and DKIM signatures.</p>
+  {{ services_table(services) }}
+</div>
+<div class="card">
   <h2>Sending sources</h2>
-  {{ sources_table(sources) }}
+  {{ sources_table(sources, infos) }}
 </div>
 {% endif %}
 {% if s.tlsrpt_enabled %}

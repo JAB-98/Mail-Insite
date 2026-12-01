@@ -52,6 +52,12 @@ templates.env.globals.update(
 )
 
 
+def _alert_rules():
+    from .alerts import RULES
+
+    return RULES
+
+
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     s = getattr(request.state, "settings", None)
     if s is None:
@@ -60,4 +66,26 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     ctx.setdefault("s", s)
     ctx.setdefault("user", getattr(request.state, "user", None))
     ctx.setdefault("me", getattr(request.state, "user_obj", None))
+    ctx.setdefault("ALERT_RULES", _alert_rules())
+    ctx.setdefault("open_alert_count", _open_alerts(request))
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+
+def _open_alerts(request: Request) -> int:
+    """Open alerts the signed-in user can see, for the nav badge."""
+    if getattr(request.state, "user_obj", None) is None:
+        return 0
+    from sqlalchemy import func, or_, select
+
+    from . import access
+    from .models import Alert
+
+    try:
+        with dbmod.SessionLocal() as db:
+            q = select(func.count(Alert.id)).where(Alert.resolved_at.is_(None))
+            scope = access.domain_scope(request, db)
+            if scope is not None:
+                q = q.where(or_(Alert.domain_id.in_(scope or [-1]), Alert.customer_id.in_(access.customer_scope(request) or [-1])))
+            return db.scalar(q) or 0
+    except Exception:
+        return 0

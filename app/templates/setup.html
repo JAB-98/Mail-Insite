@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields, record_table %}
+{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields, record_table, tunnel_fields %}
 {% block title %}Setup · {{ s.app_name }}{% endblock %}
-{% set labels = {'account': 'Admin account', 'brand': 'Branding', 'mail': 'Mailboxes', 'tls': 'TLS certificate', 'dns': 'DNS records'} %}
+{% set labels = {'account': 'Admin account', 'brand': 'Branding', 'mail': 'Mailboxes', 'tls': 'TLS certificate', 'access': 'Remote access', 'dns': 'DNS records'} %}
 {% block content %}
 <div class="narrow" style="max-width:760px">
   <h1>Welcome. Let's set up {{ s.app_name }}</h1>
-  <p class="sub" style="margin-bottom:16px">Five quick steps. You can change everything later under Settings.</p>
+  <p class="sub" style="margin-bottom:16px">Six quick steps. You can change everything later under Settings.</p>
   <ol class="steps">
     {% for st in steps %}<li class="{{ 'on' if st == step else ('done' if loop.index0 < steps.index(step) else '') }}">{{ loop.index }}. {{ labels[st] }}</li>{% endfor %}
   </ol>
@@ -47,6 +47,18 @@
     <div class="actions"><a href="/setup?step=mail">Back</a><button class="primary">Continue</button></div>
   </form>
 
+  {% elif step == 'access' %}
+  <form class="card stack" method="post" action="/setup/access">
+    <h2>Remote access (optional)</h2>
+    <label>Public URL <small>If people reach this app through your own reverse proxy, enter its address. Leave blank for now if you're not sure.</small>
+      <input type="url" name="public_url" value="{{ s.public_url }}" placeholder="https://dmarc.example.com"></label>
+    <h3 style="margin:4px 0 0">Cloudflare Tunnel</h3>
+    {{ tunnel_fields(s, tunnel, wizard=True) }}
+    <div class="actions"><a href="/setup?step=tls">Back</a>
+      <button type="submit" name="skip" value="1" formnovalidate>Skip</button>
+      <button class="primary">Continue</button></div>
+  </form>
+
   {% elif step == 'dns' %}
   <div class="card">
     <h2>DNS records for {{ s.mail_domain }}</h2>
@@ -55,7 +67,7 @@
     <p style="margin-bottom:0"><a href="/mail-dns.zone">Download as zone file</a></p>
   </div>
   <form method="post" action="/setup/dns" class="actions">
-    <a href="/setup?step=tls">Back</a>
+    <a href="/setup?step=access">Back</a>
     <button class="primary">Finish setup</button>
   </form>
   {% endif %}

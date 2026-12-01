@@ -56,6 +56,53 @@ class Settings:
     itglue_api_key: str = ""
     itglue_region: str = "us"  # us | eu | au
     cloudflare_api_token: str = ""
+    # Built-in Cloudflare Tunnel connector
+    tunnel_enabled: bool = False
+    tunnel_token: str = ""
+    tunnel_hostname: str = ""
+    # Scheduled jobs
+    dns_check_hours: int = 24
+    jobs_last_dns: str = ""
+    jobs_last_alerts: str = ""
+    # Alerts
+    alerts_enabled: bool = False
+    alert_rules: str = "ingest,job,dns,dns_change,pass,sender,tls,no_reports,cert"
+    alert_pass_threshold: int = 90  # % DMARC pass below which a domain alerts
+    alert_pass_days: int = 7
+    alert_min_messages: int = 100
+    alert_sender_min: int = 50  # failing messages from one service in 3 days
+    alert_tls_threshold: int = 5  # % failed TLS sessions
+    alert_no_report_days: int = 3
+    alerts_last_ingest_id: int = 0
+    alerts_last_dns_change_id: int = 0
+    # Alert email (SMTP relay for outgoing mail)
+    alert_email_enabled: bool = False
+    alert_email_min_severity: str = "warning"
+    alert_email_to: str = ""
+    alert_email_from: str = ""
+    alert_email_resolved: bool = True
+    relay_host: str = ""
+    relay_port: int = 587
+    relay_security: str = "starttls"  # starttls | ssl | none
+    relay_username: str = ""
+    relay_password: str = ""
+    # Autotask PSA tickets
+    autotask_enabled: bool = False
+    autotask_min_severity: str = "warning"
+    autotask_username: str = ""
+    autotask_secret: str = ""
+    autotask_integration_code: str = ""
+    autotask_zone_url: str = ""  # e.g. https://webservices15.autotask.net/ATServicesRest/
+    autotask_company_id: str = ""  # default company (customers can override)
+    autotask_queue_id: str = ""
+    autotask_priority: int = 2
+    autotask_status: int = 1  # 1 = New
+    autotask_ticket_type: str = ""
+    autotask_issue_type: str = ""
+    autotask_sub_issue_type: str = ""
+    autotask_source: str = ""
+    autotask_due_hours: int = 24
+    autotask_note_on_resolve: bool = True
     # Branding
     app_name: str = "DMARC Monitor"
     accent_color: str = ""  # e.g. #2370cd; empty = default
@@ -79,6 +126,9 @@ class Settings:
     le_last_run: str = ""
     le_last_ok: bool = False
     le_last_output: str = ""
+
+    def rule_on(self, rule: str) -> bool:
+        return rule in {r.strip() for r in (self.alert_rules or "").split(",")}
 
     @property
     def mx_host(self) -> str:
@@ -180,6 +230,7 @@ def set_blob(db: Session, key: str, data: bytes | None) -> None:
 def as_public_dict(s: Settings) -> dict:
     d = asdict(s)
     for secret in ("admin_password_hash", "session_secret", "api_token", "le_last_output", "saml_sp_key",
-                   "itglue_api_key", "cloudflare_api_token"):
+                   "itglue_api_key", "cloudflare_api_token", "tunnel_token", "relay_password", "autotask_secret",
+                   "autotask_integration_code"):
         d.pop(secret, None)
     return d

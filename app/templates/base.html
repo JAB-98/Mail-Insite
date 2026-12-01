@@ -20,10 +20,11 @@
   <nav>
     <a href="/" class="{{ 'on' if p == '/' or p.startswith('/domains') or p.startswith('/reports') }}">Domains</a>
     <a href="/customers" class="{{ 'on' if p.startswith('/customers') or p.startswith('/integrations') }}">Customers</a>
+    <a href="{{ '/tools/check' if s.dmarc_enabled else ('/tools/tlsrpt/check' if s.tlsrpt_enabled else '/tools/spf/check') }}" class="{{ 'on' if p.startswith('/tools') and p.endswith('/check') }}">Check records</a>
     {% if s.dmarc_enabled or s.tlsrpt_enabled %}
-    <a href="{{ '/tools/check' if s.dmarc_enabled else '/tools/tlsrpt/check' }}" class="{{ 'on' if p.startswith('/tools') and p.endswith('/check') }}">Check records</a>
     <a href="{{ '/tools/generate' if s.dmarc_enabled else '/tools/tlsrpt/generate' }}" class="{{ 'on' if p.startswith('/tools') and p.endswith('/generate') }}">Generate records</a>
     {% endif %}
+    <a href="/alerts" class="{{ 'on' if p.startswith('/alerts') }}">Alerts{% if open_alert_count %} <span class="badge">{{ open_alert_count }}</span>{% endif %}</a>
     {% if me and me.has_role('editor') and me.all_customers %}<a href="/ingest" class="{{ 'on' if p.startswith('/ingest') }}">Ingest log</a>{% endif %}
     {% if me and me.has_role('admin') %}
     <a href="/users" class="{{ 'on' if p.startswith('/users') }}">Users</a>

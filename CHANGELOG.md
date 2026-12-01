@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-01)
+
+* Sender identification: sending IPs named by reverse DNS, network owner and DKIM signer, grouped into known services with a fix for each failing one. New "Sending services" card on domain and customer pages.
+* SPF, DKIM, BIMI and MTA-STS checkers (SPF lookup counting and flattening, DKIM key size, BIMI logo and certificate, MTA-STS policy fetch and builder) with JSON endpoints.
+* Daily DNS check of every domain with change history (DNS history page per domain).
+* Alerts: import errors, job failures, DNS problems and changes, low pass rate, failing senders, TLS failures, missing reports, certificate problems. Alerts page with dismiss.
+* Alert delivery by email through an SMTP relay and as Autotask PSA tickets (per-customer company ID, note on resolve), with test buttons.
+* Cloudflare Tunnel set up from the setup wizard (new Access step) and Settings; the web process runs the bundled cloudflared connector.
 
 * Docker image published to `ghcr.io/jab-98/mail-insite` (amd64 and arm64) by a GitHub workflow, with a ready-to-run `deploy/docker-compose.yml`.
 * Proxmox LXC support: `deploy/proxmox/create-lxc.sh` creates a container and installs the app; `deploy/lxc/install.sh` installs natively on Debian/Ubuntu with systemd services.

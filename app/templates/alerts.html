@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Alerts · {{ s.app_name }}{% endblock %}
+{% macro sev(a) -%}
+{% if a.severity == 'critical' %}<span class="pill bad status">✕ Critical</span>{% elif a.severity == 'warning' %}<span class="pill warn status">! Warning</span>{% else %}<span class="pill status">i Info</span>{% endif %}
+{%- endmacro %}
+{% macro where(a) -%}
+{% if a.domain %}<a href="/domains/{{ a.domain.name }}">{{ a.domain.name }}</a>{% endif %}{% if a.customer %}<div class="muted" style="font-size:12px">{{ a.customer.name }}</div>{% endif %}
+{%- endmacro %}
+{% macro delivery(a) -%}
+{% if a.autotask_ticket_id %}<div style="font-size:12px">Ticket {{ a.autotask_ticket_number or a.autotask_ticket_id }}</div>{% endif %}
+{% if a.emailed_at %}<div class="muted" style="font-size:12px">Emailed</div>{% endif %}
+{% if a.notify_error %}<div class="bad" style="font-size:12px" title="{{ a.notify_error }}">Delivery failed</div>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head"><div><h1>Alerts</h1>
+  <div class="sub">Checked every 15 minutes; every domain's DNS is checked every {{ s.dns_check_hours }} hours.
+    {% if not s.alerts_enabled %}Email and Autotask are off: turn them on in <a href="/settings#alerts">Settings</a>.{% endif %}</div></div>
+  {% if me and me.has_role('editor') and me.all_customers %}
+  <div class="actions"><form method="post" action="/alerts/run"><button>Run checks now</button></form>
+    <form method="post" action="/alerts/run-dns"><button>Check all DNS now</button></form></div>
+  {% endif %}
+</div>
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h2>Open ({{ open_alerts|length }})</h2>
+  {% if open_alerts %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Severity</th><th>Alert</th><th>Domain</th><th>Since</th><th>Sent</th><th></th></tr></thead>
+    <tbody>
+    {% for a in open_alerts %}
+    <tr>
+      <td>{{ sev(a) }}</td>
+      <td><strong>{{ a.title }}</strong>{% if a.detail %}<div class="muted" style="font-size:12px;white-space:pre-line">{{ a.detail }}</div>{% endif %}</td>
+      <td>{{ where(a) }}</td>
+      <td class="muted" style="white-space:nowrap">{{ a.first_seen.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td>{{ delivery(a) }}</td>
+      <td>{% if me and me.has_role('editor') %}<form method="post" action="/alerts/{{ a.id }}/resolve"><button class="link" style="color:inherit" title="Hide it for a week unless it clears and comes back">Dismiss</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">Nothing needs attention.</div>{% endif %}
+</div>
+<div class="card">
+  <h2>Last 30 days</h2>
+  {% if recent %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Severity</th><th>Alert</th><th>Domain</th><th>Raised</th><th>Closed</th><th>Sent</th></tr></thead>
+    <tbody>
+    {% for a in recent %}
+    <tr>
+      <td>{{ sev(a) }}</td>
+      <td>{{ a.title }}{% if a.detail and a.resolved_by == 'event' %}<details><summary style="font-size:12px">Details</summary><div class="muted" style="font-size:12px;white-space:pre-line">{{ a.detail }}</div></details>{% endif %}</td>
+      <td>{{ where(a) }}</td>
+      <td class="muted" style="white-space:nowrap">{{ a.first_seen.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td class="muted" style="font-size:12px">{{ {'event': 'One-off event', 'cleared': 'Cleared', 'user': 'Dismissed'}.get(a.resolved_by, a.resolved_by or '') }}{% if a.resolved_by != 'event' %}<div>{{ a.resolved_at.strftime('%Y-%m-%d %H:%M') }}</div>{% endif %}</td>
+      <td>{{ delivery(a) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No alerts in the last 30 days.</div>{% endif %}
+</div>
+{% endblock %}

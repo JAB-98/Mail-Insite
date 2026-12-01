@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import access, dns_guide, integrations, stats
+from . import access, dns_guide, integrations, senders, stats
 from .charts import volume_chart
 from .dmarc_record import is_valid_domain, normalise_domain
 from .ingest import get_or_create_domain
@@ -107,6 +107,8 @@ def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
     ids = [d.id for d in cust.domains]
     s = request.state.settings
+    sources = stats.source_table(db, since, ids, limit=50)
+    infos, services = senders.for_sources(db, sources, since, ids, integrations.LOOKUP)
     return render(
         request,
         "customer.html",
@@ -118,7 +120,9 @@ def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
         tls=stats.tls_by_domain(db, since),
         tls_total=stats.tls_totals(db, since, ids),
         tls_chart=volume_chart(stats.tls_daily(db, since, ids)) if s.tlsrpt_enabled else None,
-        sources=stats.source_table(db, since, ids, limit=25),
+        sources=sources,
+        infos=infos,
+        services=services,
         flash=request.query_params.get("msg"),
     )
 
@@ -133,9 +137,11 @@ def edit_customer(
     notes: str = Form(""),
     cloudflare_api_token: str = Form(""),
     clear_cloudflare: str = Form(""),
+    autotask_company_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     cust = _customer_or_404(db, cid, request)
+    cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
     if cloudflare_api_token.strip():
         cust.cloudflare_api_token = cloudflare_api_token.strip()
     elif clear_cloudflare == "on":

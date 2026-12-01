@@ -3,7 +3,7 @@
 # No Docker: PostgreSQL, a Python virtualenv and two systemd services.
 #
 #   bash install.sh                      install the latest code from main
-#   bash install.sh --version v1.1.0     install a release tag
+#   bash install.sh --version v1.2.0     install a release tag
 #   bash install.sh --update             update an existing install and restart
 #   bash install.sh --cloudflare-token T also install Cloudflare Tunnel (cloudflared)
 #   bash install.sh --uninstall          remove services, code, database and settings
@@ -249,13 +249,22 @@ UNIT
 fi
 
 # ------------------------------------------------------------------ Cloudflare Tunnel
-if [ -n "$CF_TOKEN" ]; then
-  say "Installing Cloudflare Tunnel"
+# cloudflared is always installed so the tunnel can be set up from the web UI
+# (setup wizard or Settings). --cloudflare-token also runs it as its own service.
+if ! command -v cloudflared >/dev/null 2>&1; then
+  say "Installing cloudflared"
   install -d -m 0755 /usr/share/keyrings
-  curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
-  echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
-    > /etc/apt/sources.list.d/cloudflared.list
-  apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null
+  if curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg; then
+    echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
+      > /etc/apt/sources.list.d/cloudflared.list
+    apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null \
+      || warn "Couldn't install cloudflared. The tunnel option in the web UI won't work until it is installed."
+  else
+    warn "Couldn't reach pkg.cloudflare.com. The tunnel option in the web UI won't work until cloudflared is installed."
+  fi
+fi
+if [ -n "$CF_TOKEN" ]; then
+  say "Installing the Cloudflare Tunnel service"
   cloudflared service uninstall >/dev/null 2>&1 || true
   cloudflared service install "$CF_TOKEN"
   say "Tunnel installed. In Cloudflare, point the tunnel's public hostname at http://localhost:8080"

@@ -81,3 +81,30 @@
   </tbody>
 </table></div>
 {%- endmacro %}
+
+
+{% macro tunnel_fields(s, tunnel, wizard=False) -%}
+<p class="muted" style="margin-top:0">Publish this dashboard on the internet through Cloudflare without opening a port. {{ s.app_name }} runs the Cloudflare connector itself.</p>
+<ol style="padding-left:18px;margin:0 0 14px;font-size:14px">
+  <li>In Cloudflare Zero Trust, go to Networks, Tunnels, and create a tunnel (type Cloudflared).</li>
+  <li>On the "Install and run a connector" page, copy the token (the long string after <code>--token</code>, or the whole command).</li>
+  <li>Add a public hostname, for example <code>dmarc.example.com</code>, with service <code>HTTP</code> and URL <code>localhost:8080</code>.</li>
+  <li>Paste the token below and turn the tunnel on.</li>
+</ol>
+<div class="tunnel-status">
+  {% if not tunnel.installed %}<span class="pill bad">✕ Connector not installed</span> <span class="muted">Update to the latest image or installer, which include cloudflared.</span>
+  {% elif tunnel.connected %}<span class="pill good">✓ Connected</span> <span class="muted">{{ tunnel.connections }} connection{{ 's' if tunnel.connections != 1 }} to Cloudflare</span>
+  {% elif tunnel.running %}<span class="pill warn">… Connecting</span>
+  {% elif s.tunnel_enabled %}<span class="pill bad">✕ Not running</span>{% if tunnel.last_exit %} <span class="muted">{{ tunnel.last_exit }}</span>{% endif %}
+  {% else %}<span class="pill">Off</span>{% endif %}
+</div>
+{% if wizard %}<input type="hidden" name="tunnel_enabled" value="auto">{% else %}<label class="check"><input type="checkbox" name="tunnel_enabled" {{ 'checked' if s.tunnel_enabled }}> <span>Run the Cloudflare Tunnel connector</span></label>{% endif %}
+<label>Tunnel token <small>{{ 'A token is saved. Leave blank to keep it.' if s.tunnel_token else 'Starts with eyJ…' }}</small>
+  <input type="password" name="tunnel_token" autocomplete="off" placeholder="{{ '••••••••' if s.tunnel_token else 'eyJhIjoi…' }}"></label>
+<label>Public hostname <small>The hostname you added to the tunnel</small>
+  <input type="text" name="tunnel_hostname" value="{{ s.tunnel_hostname }}" placeholder="dmarc.example.com"></label>
+<label class="check"><input type="checkbox" name="use_as_public_url" {{ 'checked' if wizard or not s.public_url }}> <span>Use it as this app's public URL<small>Needed for SAML sign-in and links in alert emails.</small></span></label>
+{% if s.tunnel_token and not wizard %}<label class="check"><input type="checkbox" name="clear_tunnel"> <span>Remove the saved token and stop the tunnel</span></label>{% endif %}
+{% if tunnel.log and not wizard %}<details><summary>Connector log</summary><pre class="log">{{ tunnel.log|join('\n') }}</pre></details>{% endif %}
+<p class="muted" style="margin-bottom:0">The tunnel only carries the website. Reports still arrive by SMTP, so ports 25 and 465 must stay open to the internet, and the MX host name needs a DNS-only (grey cloud) record.</p>
+{%- endmacro %}

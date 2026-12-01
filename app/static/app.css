@@ -210,3 +210,14 @@ input[type=url], input[type=search] { font: inherit; padding: 5px 8px; border: 1
 form.stack input[type=url], form.stack input[type=search] { display: block; width: 100%; margin-top: 4px; }
 a.button { display: inline-block; font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); text-decoration: none; }
 a.button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+ul.findings { list-style: none; margin: 0; padding: 0; }
+ul.findings li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+ul.findings li:last-child { border-bottom: 0; }
+ul.findings li .pill { flex: none; }
+ul.tree { list-style: none; margin: 4px 0 0; padding-left: 16px; border-left: 1px solid var(--line); }
+ul.tree.root { padding-left: 0; border-left: 0; }
+ul.tree li { margin: 6px 0; min-width: 0; overflow-wrap: anywhere; }
+form.stack input[type=number] { display: block; width: 100%; margin-top: 4px; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--fail); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600; }
+.tunnel-status { margin: 0 0 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sev-critical { color: var(--bad-ink); font-weight: 600; }

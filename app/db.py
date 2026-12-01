@@ -45,6 +45,7 @@ _NEW_COLUMNS = [
     ("customers", "contact_email", "VARCHAR(300)"),
     ("customers", "itglue_org_id", "VARCHAR(50)"),
     ("customers", "cloudflare_api_token", "TEXT"),
+    ("customers", "autotask_company_id", "VARCHAR(30)"),
 ]
 
 

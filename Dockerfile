@@ -5,6 +5,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# cloudflared, for the built-in Cloudflare Tunnel connector (Settings, Access)
+ARG TARGETARCH=amd64
+ARG CLOUDFLARED_VERSION=2024.12.2
+ADD --chmod=755 https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${TARGETARCH} /usr/local/bin/cloudflared
+
 COPY VERSION ./
 COPY app ./app
 COPY scripts ./scripts

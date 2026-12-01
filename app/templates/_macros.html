@@ -45,14 +45,16 @@
 {% if p == 'reject' %}<span class="pill good">p=reject</span>{% elif p == 'quarantine' %}<span class="pill warn">p=quarantine</span>{% elif p %}<span class="pill bad">p={{ p }}</span>{% else %}<span class="muted">–</span>{% endif %}
 {%- endmacro %}
 
-{% macro sources_table(sources) -%}
+{% macro sources_table(sources, infos=None) -%}
 {% if sources %}
 <div class="tbl-wrap"><table>
-  <thead><tr><th>Source IP</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th class="r">Reporters</th><th>Header from</th></tr></thead>
+  <thead><tr><th>Source IP</th><th>Sender</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th class="r">Reporters</th><th>Header from</th></tr></thead>
   <tbody>
   {% for s in sources %}
+  {% set i = infos.get(s.source_ip) if infos else none %}
   <tr>
     <td class="mono">{{ s.source_ip }}</td>
+    <td>{% if i %}<strong>{{ i.label }}</strong>{% if i.ptr %}<div class="muted mono" style="font-size:11px">{{ i.ptr }}</div>{% endif %}{% if i.asn %}<div class="muted" style="font-size:11px">AS{{ i.asn }}{% if i.country %} · {{ i.country }}{% endif %}</div>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>
     <td class="r">{{ s.totals.messages|num }}</td>
     <td>{{ passbar(s.totals) }}</td>
     <td class="r">{{ s.totals.dkim_pct|pct }}</td>
@@ -66,11 +68,38 @@
 {% else %}<div class="empty">No sources in this period.</div>{% endif %}
 {%- endmacro %}
 
+{% macro services_table(services) -%}
+{% if services %}
+<div class="tbl-wrap"><table>
+  <thead><tr><th>Service</th><th class="r">IPs</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th>What to do</th></tr></thead>
+  <tbody>
+  {% for r in services %}
+  <tr>
+    <td><strong>{{ r.label }}</strong>{% if r.header_froms %}<div class="muted" style="font-size:12px">{{ r.header_froms|sort|join(', ') }}</div>{% endif %}</td>
+    <td class="r">{{ r.ips|length }}</td>
+    <td class="r">{{ r.messages|num }}</td>
+    <td class="r {{ r.pass_pct|pct_class }}">{{ r.pass_pct|pct }}</td>
+    <td class="r">{{ r.dkim_pct|pct }}</td>
+    <td class="r">{{ r.spf_pct|pct }}</td>
+    <td style="font-size:13px;min-width:240px">{% if r.hints %}{% for h in r.hints %}<div>{{ h }}</div>{% endfor %}{% else %}<span class="pill good">✓ Passing</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<div class="empty">No senders in this period.</div>{% endif %}
+{%- endmacro %}
+
 {% macro tool_tabs(action, current, domain='', s=None) -%}
 {% set q = ('?domain=' ~ (domain|urlencode)) if domain else '' %}
 <nav class="tabs" aria-label="Record type">
   {% if s.dmarc_enabled %}<a href="/tools/{{ action }}{{ q }}" class="{{ 'on' if current == 'dmarc' }}">DMARC</a>{% endif %}
   {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/{{ action }}{{ q }}" class="{{ 'on' if current == 'tlsrpt' }}">TLS-RPT</a>{% endif %}
+  {% if action == 'check' %}
+  <a href="/tools/spf/check{{ q }}" class="{{ 'on' if current == 'spf' }}">SPF</a>
+  <a href="/tools/dkim/check{{ q }}" class="{{ 'on' if current == 'dkim' }}">DKIM</a>
+  <a href="/tools/bimi/check{{ q }}" class="{{ 'on' if current == 'bimi' }}">BIMI</a>
+  <a href="/tools/mta-sts/check{{ q }}" class="{{ 'on' if current == 'mtasts' }}">MTA-STS</a>
+  {% endif %}
 </nav>
 {%- endmacro %}
 

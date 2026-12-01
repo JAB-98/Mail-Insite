@@ -26,7 +26,22 @@ Compose stack.
   `_dmarc`, `_smtp._tls`, the delegated-reporting authorisation record, with live
   status, existing policies preserved, copy buttons, zone-file download and a
   printable view to send to the customer.
-* **Record tools**: DMARC and TLS-RPT checkers (live DNS) and generators.
+* **Record tools**: DMARC and TLS-RPT checkers (live DNS) and generators, plus
+  checkers for **SPF** (lookup count, void lookups, include tree, flattened
+  ranges), **DKIM** (common and seen selectors, key size), **BIMI** (logo,
+  certificate, DMARC enforcement) and **MTA-STS** (record, policy file, MX match,
+  with a policy builder).
+* **Sender identification**: every sending IP is named by reverse DNS, network
+  owner (Team Cymru) and DKIM signer, grouped into services (Microsoft 365, Google
+  Workspace, Mailchimp, SendGrid, Amazon SES and about 20 more), with a plain
+  "what to do" fix for each one that fails.
+* **DNS change tracking**: each domain's MX, SPF, DMARC, TLS-RPT, MTA-STS, BIMI
+  and DKIM records are checked daily, with a history of every change.
+* **Alerts**: report import errors, failed background jobs, missing or wrong
+  records, DNS changes, low pass rate, a sender failing DMARC, TLS failures,
+  reports that stopped arriving and certificate problems. Delivered by **email**
+  (through your SMTP relay) and/or as **Autotask PSA tickets**, with a note on
+  the ticket when the alert clears.
 * **Users and roles**: local accounts and **SAML 2.0 single sign-on** (Entra ID,
   Okta, Google Workspace, JumpCloud, Authentik…). Roles are viewer, editor and
   admin, set by hand or mapped from IdP groups. Any user can be limited to
@@ -37,8 +52,9 @@ Compose stack.
 * **Cloudflare DNS**: when a domain's name servers are on Cloudflare, publish
   the missing or outdated records (customer and mail server) in one click after
   a preview. Existing DMARC policies and report destinations are kept.
-* **Cloudflare Tunnel**: optional `cloudflared` service to publish the web app
-  without opening a web port. Let's Encrypt can validate through Cloudflare DNS.
+* **Cloudflare Tunnel**: paste a tunnel token in the setup wizard or Settings
+  and the app runs the connector itself (cloudflared is bundled), so the web app
+  is published without opening a web port. Let's Encrypt can validate through Cloudflare DNS.
 * **First-run setup wizard**, **Settings** page (everything editable, DMARC and
   TLS-RPT can each be switched off), API token.
 * **Branding**: name, logo, accent colour, copyright holder and footer text.
@@ -59,8 +75,8 @@ docker compose logs web | grep -A1 "setup code"
 ```
 
 The image is `ghcr.io/jab-98/mail-insite` (amd64 and arm64), published by the
-*Publish image* workflow: `latest` from `main`, and `1.1.0` / `1.1` from version
-tags. Pin a release with `MAIL_INSITE_VERSION=1.1.0` in `.env`. Upgrade with
+*Publish image* workflow: `latest` from `main`, and `1.2.0` / `1.2` from version
+tags. Pin a release with `MAIL_INSITE_VERSION=1.2.0` in `.env`. Upgrade with
 `docker compose pull && docker compose up -d`.
 
 ### Proxmox LXC
@@ -209,23 +225,54 @@ Each run shows a preview first. Records in your mail domain (delegated
 reporting) use the token from Settings. The mail server A record is always
 created with the proxy off, because SMTP can't pass through Cloudflare's proxy.
 
-**Tunnel.** In Cloudflare Zero Trust, create a tunnel, add a public hostname
-(for example `dmarc.example.com`) pointing at `http://web:8080`, and copy the
-token. Then:
+**Tunnel.** In Cloudflare Zero Trust, go to Networks, Tunnels, create a tunnel
+(type Cloudflared) and copy the token from the *Install and run a connector*
+page (pasting the whole `cloudflared service install ...` command works too).
+Add a public hostname, for example `dmarc.example.com`, with service
+`http://localhost:8080`. Paste the token in the setup wizard (Access step) or
+Settings, Cloudflare Tunnel, and turn it on. The web process runs
+`cloudflared` and restarts it if it stops; its status and log are shown on the
+same card. The Docker image and the LXC installer include `cloudflared`.
 
-```sh
-echo "TUNNEL_TOKEN=<token>" >> .env
-docker compose --profile cloudflare up -d
-```
+The separate `docker compose --profile cloudflare` service still works if you
+prefer it (point its hostname at `http://web:8080` instead).
 
-Set the Public URL in Settings to the tunnel hostname. You can then bind the
-web port to localhost only (`WEB_PUBLISH_PORT=127.0.0.1:8080`). Mail still needs
-ports 25/465 open to the internet and an MX host name with a grey-cloud (DNS
-only) A record; a tunnel only carries the web app.
+Once the tunnel works you can bind the web port to localhost only
+(`WEB_PUBLISH_PORT=127.0.0.1:8080`). Mail still needs ports 25/465 open to the
+internet and an MX host name with a grey-cloud (DNS only) A record; a tunnel only
+carries the web app.
 
 **Let's Encrypt without port 80.** In Settings, TLS certificate, choose
 *DNS record through Cloudflare*. Certbot then proves ownership with a TXT record
 using the Cloudflare token, so `ACME_HTTP_PORT` can be removed.
+
+## Alerts
+
+Alerts are checked every 15 minutes and listed on the **Alerts** page (the
+count shows in the menu). Every domain's DNS is checked every 24 hours by
+default; *Check all DNS now* and each domain's **DNS history** page run it on
+demand. Under Settings, Alerts choose what to watch and the thresholds
+(pass-rate %, period, minimum volume, failing-sender volume, TLS failure %,
+days without reports, DNS check interval).
+
+Two kinds of alert: **conditions** (low pass rate, missing record...) stay open
+while they hold and close themselves when fixed; **events** (import error, DNS
+change, job failure) are sent once. Dismissing a condition mutes it for 7 days.
+
+**Email.** The built-in SMTP server only receives, so alerts go through your
+own relay: for example `smtp.office365.com` port 587 STARTTLS with a licensed
+or SMTP AUTH-enabled mailbox, or `smtp.gmail.com` with an app password. One
+digest email per run, filtered by minimum severity. *Send a test email* checks
+it.
+
+**Autotask PSA.** Create an API-only user (Admin, Resources, Security level
+"API User") and copy its user name, secret and tracking identifier (integration
+code). The zone URL is found automatically. Set the default company ID (use 0
+for your own company) and optionally queue, ticket type, issue and sub-issue
+type, source, priority and status IDs. Each new alert at or above the minimum
+severity becomes one ticket; a customer's own *Autotask company ID* (on the
+customer page) overrides the default. A note is added when the alert clears.
+*Test connection* and *Create a test ticket* check the settings.
 
 ## Data model
 
@@ -233,6 +280,9 @@ using the Cloudflare token, so `ACME_HTTP_PORT` can be removed.
 User *──* Customer (when the user is limited to chosen customers)
 Customer 1──* Domain 1──* Report 1──* Record                 DMARC
                      1──* TlsPolicy 1──* TlsFailure           TLS-RPT (TlsReport 1──* TlsPolicy)
+Domain 1──* DnsSnapshot, DnsChange                          DNS tracking
+Alert             open and past alerts with delivery state (email, Autotask ticket)
+SourceInfo        cached reverse DNS / network owner / service per sending IP
 IncomingMessage   every email received, with mailbox and processing status
 Setting           key/value settings, logo
 ```
@@ -248,6 +298,8 @@ the Settings page).
 * `GET /api/domains/{domain}?range=90d`: totals, daily series, sources, TLS failures
 * `GET /api/customers?range=30d`: totals per customer
 * `GET /api/check/{domain}`, `GET /api/check-tlsrpt/{domain}`: live record checks
+* `GET /api/check-spf/{domain}`, `/api/check-dkim/{domain}`, `/api/check-bimi/{domain}`,
+  `/api/check-mta-sts/{domain}`: SPF, DKIM, BIMI and MTA-STS checks
 
 ## Development
 

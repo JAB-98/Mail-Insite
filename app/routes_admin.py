@@ -183,9 +183,127 @@ def _clean_tls(form: dict) -> tuple[dict, list[str]]:
     return out, errors
 
 
+def _int(form, key: str, default: int, lo: int, hi: int, label: str, errors: list[str]) -> int:
+    raw = str(form.get(key, "") or "").strip()
+    if not raw:
+        return default
+    try:
+        v = int(raw)
+    except ValueError:
+        errors.append(f"{label} must be a whole number.")
+        return default
+    if not lo <= v <= hi:
+        errors.append(f"{label} must be between {lo} and {hi}.")
+    return min(max(v, lo), hi)
+
+
+def _clean_alerts(form) -> tuple[dict, list[str]]:
+    from .alerts import RULES
+
+    errors: list[str] = []
+    values = {
+        "alerts_enabled": form.get("alerts_enabled") == "on",
+        "alert_rules": ",".join(r for r in RULES if form.get(f"rule_{r}") == "on"),
+        "alert_pass_threshold": _int(form, "alert_pass_threshold", 90, 1, 100, "Pass-rate threshold", errors),
+        "alert_pass_days": _int(form, "alert_pass_days", 7, 1, 90, "Pass-rate period", errors),
+        "alert_min_messages": _int(form, "alert_min_messages", 100, 0, 10_000_000, "Minimum messages", errors),
+        "alert_sender_min": _int(form, "alert_sender_min", 50, 1, 10_000_000, "Failing sender threshold", errors),
+        "alert_tls_threshold": _int(form, "alert_tls_threshold", 5, 1, 100, "TLS failure threshold", errors),
+        "alert_no_report_days": _int(form, "alert_no_report_days", 3, 1, 60, "Days without reports", errors),
+        "dns_check_hours": _int(form, "dns_check_hours", 24, 1, 168, "DNS check interval", errors),
+    }
+    return values, errors
+
+
+def _emails(raw: str) -> list[str]:
+    return [a.strip() for a in re.split(r"[,;\s]+", raw or "") if a.strip()]
+
+
+def _clean_email(form) -> tuple[dict, list[str]]:
+    errors: list[str] = []
+    to = _emails(form.get("alert_email_to", ""))
+    bad = [a for a in to if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", a)]
+    if bad:
+        errors.append("Not an email address: " + ", ".join(bad))
+    sev = form.get("alert_email_min_severity", "warning")
+    sec = form.get("relay_security", "starttls")
+    values = {
+        "alert_email_enabled": form.get("alert_email_enabled") == "on",
+        "alert_email_to": ", ".join(to),
+        "alert_email_from": (form.get("alert_email_from") or "").strip(),
+        "alert_email_min_severity": sev if sev in ("info", "warning", "critical") else "warning",
+        "alert_email_resolved": form.get("alert_email_resolved") == "on",
+        "relay_host": (form.get("relay_host") or "").strip(),
+        "relay_port": _int(form, "relay_port", 587, 1, 65535, "SMTP port", errors),
+        "relay_security": sec if sec in ("starttls", "ssl", "none") else "starttls",
+        "relay_username": (form.get("relay_username") or "").strip(),
+    }
+    if (form.get("relay_password") or "").strip():
+        values["relay_password"] = form["relay_password"]
+    if form.get("clear_relay_password") == "on":
+        values["relay_password"] = ""
+    if values["alert_email_enabled"] and (not values["relay_host"] or not to):
+        errors.append("Email alerts need an SMTP server and at least one recipient.")
+    return values, errors
+
+
+def _clean_autotask(form) -> tuple[dict, list[str]]:
+    errors: list[str] = []
+    sev = form.get("autotask_min_severity", "warning")
+    values = {
+        "autotask_enabled": form.get("autotask_enabled") == "on",
+        "autotask_min_severity": sev if sev in ("info", "warning", "critical") else "warning",
+        "autotask_username": (form.get("autotask_username") or "").strip(),
+        "autotask_zone_url": (form.get("autotask_zone_url") or "").strip(),
+        "autotask_priority": _int(form, "autotask_priority", 2, 1, 99, "Priority", errors),
+        "autotask_status": _int(form, "autotask_status", 1, 1, 999, "Status", errors),
+        "autotask_due_hours": _int(form, "autotask_due_hours", 24, 1, 720, "Due in hours", errors),
+        "autotask_note_on_resolve": form.get("autotask_note_on_resolve") == "on",
+    }
+    for key, label in (("autotask_company_id", "Company ID"), ("autotask_queue_id", "Queue ID"),
+                       ("autotask_ticket_type", "Ticket type"), ("autotask_issue_type", "Issue type"),
+                       ("autotask_sub_issue_type", "Sub-issue type"), ("autotask_source", "Source")):
+        v = (form.get(key) or "").strip()
+        if v and not v.isdigit():
+            errors.append(f"Autotask {label} must be a number (the ID from Autotask).")
+        values[key] = v
+    for key in ("autotask_secret", "autotask_integration_code"):
+        if (form.get(key) or "").strip():
+            values[key] = form[key].strip()
+    if values["autotask_zone_url"] and not values["autotask_zone_url"].startswith("https://"):
+        errors.append("The Autotask zone URL must start with https://")
+    if values["autotask_enabled"] and not values["autotask_company_id"]:
+        errors.append("Set the default Autotask company ID for tickets.")
+    return values, errors
+
+
+def _clean_tunnel(form, s) -> tuple[dict, list[str]]:
+    from .tunnel import token_looks_valid
+
+    errors: list[str] = []
+    token = (form.get("tunnel_token") or "").strip()
+    if token.startswith("cloudflared"):  # pasted the whole install command
+        m = re.search(r"([A-Za-z0-9_\-=+/]{60,})\s*$", token)
+        token = m.group(1) if m else token
+    enabled = form.get("tunnel_enabled")
+    values = {"tunnel_enabled": enabled == "on" or (enabled == "auto" and bool(token)),
+              "tunnel_hostname": (form.get("tunnel_hostname") or "").strip().lower().removeprefix("https://").strip("/")}
+    if token:
+        if not token_looks_valid(token):
+            errors.append("That doesn't look like a tunnel token. Copy it from Cloudflare Zero Trust, Networks, Tunnels, your tunnel, Install connector.")
+        values["tunnel_token"] = token
+    if form.get("clear_tunnel") == "on":
+        values["tunnel_token"], values["tunnel_enabled"] = "", False
+    if values["tunnel_enabled"] and not (token or s.tunnel_token):
+        errors.append("Paste the tunnel token to turn the tunnel on.")
+    if values["tunnel_hostname"] and form.get("use_as_public_url") == "on":
+        values["public_url"] = "https://" + values["tunnel_hostname"]
+    return values, errors
+
+
 # ------------------------------------------------------------------ setup wizard
 
-STEPS = ["account", "brand", "mail", "tls", "dns"]
+STEPS = ["account", "brand", "mail", "tls", "access", "dns"]
 
 
 @router.get("/setup", response_class=HTMLResponse)
@@ -201,7 +319,14 @@ def setup(request: Request, step: str = "", db: Session = Depends(get_db)):
            "has_account": _has_users(db)}
     if step == "dns":
         ctx["records"] = dns_guide.server_records(s)
+    ctx["tunnel"] = _tunnel_status()
     return render(request, "setup.html", **ctx)
+
+
+def _tunnel_status() -> dict:
+    from .tunnel import TUNNEL
+
+    return TUNNEL.status()
 
 
 @router.post("/setup/account")
@@ -217,7 +342,7 @@ def setup_account(request: Request, code: str = Form(""), username: str = Form("
         errors.append("Too many failed attempts. Try again in 15 minutes.")
     elif not auth.check_setup_code(code):
         _record_failure(request)
-        errors.append("The setup code is wrong. Find it in the web container's log: docker compose logs web")
+        errors.append("The setup code is wrong. Find it in the log: docker compose logs web (Docker) or journalctl -u mail-insite-web (LXC).")
     username = username.strip() or "admin"
     if len(password) < 10:
         errors.append("Use a password of at least 10 characters.")
@@ -254,13 +379,22 @@ async def setup_step(step: str, request: Request, db: Session = Depends(get_db))
             errors.append("Enter the mail domain that will receive reports.")
     elif step == "tls":
         values, errors = _clean_tls(dict(form))
+    elif step == "access":
+        values, errors = {}, []
+        if form.get("skip") != "1":
+            values, errors = _clean_tunnel(form, s)
+            url = (form.get("public_url") or "").strip().rstrip("/")
+            if url and not re.match(r"^https?://[^/\s]+(/[^\s]*)?$", url):
+                errors.append("Public URL must look like https://dmarc.example.com")
+            elif url and "public_url" not in values:
+                values["public_url"] = url
     elif step == "dns":
         app_settings.save(db, setup_complete=True)
         return RedirectResponse("/?welcome=1", status_code=303)
     else:
         raise HTTPException(404)
     if errors:
-        return render(request, "setup.html", step=step, steps=STEPS, errors=errors, form=dict(form),
+        return render(request, "setup.html", step=step, steps=STEPS, errors=errors, form=dict(form), tunnel=_tunnel_status(),
                       cert=certs.cert_info(), has_account=True, status_code=400)
     app_settings.save(db, **values)
     s = app_settings.load(db, use_cache=False)
@@ -279,7 +413,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     s = app_settings.load(db, use_cache=False)
     request.state.settings = s
     return render(request, "settings.html", cert=certs.cert_info(), msg=request.query_params.get("msg"),
-                  errors=[], section=request.query_params.get("section", ""))
+                  errors=[], section=request.query_params.get("section", ""), tunnel=_tunnel_status())
 
 
 @router.post("/settings/{section}")
@@ -319,6 +453,18 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
             values["cloudflare_api_token"] = form["cloudflare_api_token"].strip()
         if form.get("clear_cloudflare") == "on":
             values["cloudflare_api_token"] = ""
+    elif section == "alerts":
+        values, errors = _clean_alerts(form)
+        msg = "Alert settings saved."
+    elif section == "email":
+        values, errors = _clean_email(form)
+        msg = "Email settings saved."
+    elif section == "autotask":
+        values, errors = _clean_autotask(form)
+        msg = "Autotask settings saved."
+    elif section == "tunnel":
+        values, errors = _clean_tunnel(form, s)
+        msg = "Tunnel settings saved. The connector starts or stops within a few seconds."
     elif section == "api-token":
         values = {"api_token": secrets.token_urlsafe(24)}
         msg = "New API token created. The old one no longer works."
@@ -326,7 +472,7 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         raise HTTPException(404)
     if errors:
         return render(request, "settings.html", cert=certs.cert_info(), msg=None, errors=errors,
-                      section=section, status_code=400)
+                      section=section, tunnel=_tunnel_status(), status_code=400)
     app_settings.save(db, **values)
     if section == "tls":
         s = app_settings.load(db, use_cache=False)

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import access, auth, config, stats, tlsrpt_record
+from . import access, auth, config, senders, stats, tlsrpt_record
 from . import db as dbmod
 from . import settings as app_settings
 from .charts import volume_chart
@@ -36,10 +36,13 @@ async def lifespan(app: FastAPI):
         migrate_legacy_admin(db)
     if not s.setup_complete:
         auth.setup_code()  # prints the one-time code to the log
+    from . import jobs, tunnel
     from .routes_admin import start_cert_maintenance
 
     stop = threading.Event()
     start_cert_maintenance(stop)
+    tunnel.start_supervisor(stop)
+    jobs.start(stop)
     yield
     stop.set()
 
@@ -130,6 +133,8 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
     ids = [dom.id]
     latest = db.scalar(select(Report).where(Report.domain_id == dom.id).order_by(Report.date_end.desc()).limit(1))
+    sources = stats.source_table(db, since, ids)
+    infos, services = senders.for_sources(db, sources, since, ids, integrations.LOOKUP)
     return render(
         request,
         "domain.html",
@@ -138,7 +143,9 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
         latest=latest,
         totals=stats.totals(db, since, ids),
         chart=volume_chart(stats.daily_series(db, since, ids)),
-        sources=stats.source_table(db, since, ids),
+        sources=sources,
+        infos=infos,
+        services=services,
         reporters=stats.reporter_table(db, since, ids),
         reports=stats.recent_reports(db, dom.id, since, limit=15),
         tls_total=stats.tls_totals(db, since, ids),
@@ -376,10 +383,12 @@ def healthz(db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-from . import integrations, routes_admin, routes_customers, routes_users, saml  # noqa: E402
+from . import integrations, routes_admin, routes_alerts, routes_customers, routes_tools, routes_users, saml  # noqa: E402
 
 app.include_router(routes_admin.router)
 app.include_router(routes_customers.router)
 app.include_router(routes_users.router)
 app.include_router(saml.router)
 app.include_router(integrations.router)
+app.include_router(routes_tools.router)
+app.include_router(routes_alerts.router)
