@@ -1,83 +1,73 @@
 from __future__ import annotations
 
-import base64
 import logging
-import secrets
+import threading
 from contextlib import asynccontextmanager
-from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import config, stats
-from .charts import volume_chart
-from . import tlsrpt_record
-from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
+from . import auth, config, stats, tlsrpt_record
 from . import db as dbmod
+from . import settings as app_settings
+from .charts import volume_chart
 from .db import init_db
-from .ingest import get_or_create_domain, ingest_upload
+from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
+from .ingest import ingest_upload
 from .models import Customer, Domain, IncomingMessage, Report
+from .templating import BASE, get_db, render
 
-BASE = Path(__file__).parent
 log = logging.getLogger("dmarc.web")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     init_db()
-    yield
-
-
-def require_auth(request: Request) -> None:
-    if not config.BASIC_AUTH_USER or request.url.path == "/healthz":
-        return
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("basic "):
-        try:
-            user, _, pw = base64.b64decode(header[6:]).decode().partition(":")
-        except Exception:
-            user, pw = "", ""
-        if secrets.compare_digest(user, config.BASIC_AUTH_USER) and secrets.compare_digest(
-            pw, config.BASIC_AUTH_PASSWORD
-        ):
-            return
-    raise HTTPException(401, headers={"WWW-Authenticate": 'Basic realm="DMARC monitor"'})
-
-
-app = FastAPI(title="DMARC Monitor", lifespan=lifespan, dependencies=[Depends(require_auth)])
-app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
-templates = Jinja2Templates(directory=BASE / "templates")
-
-
-def get_db():
     with dbmod.SessionLocal() as db:
-        yield db
+        s = app_settings.load(db, use_cache=False)
+    if not s.setup_complete:
+        auth.setup_code()  # prints the one-time code to the log
+    from .routes_admin import start_cert_maintenance
+
+    stop = threading.Event()
+    start_cert_maintenance(stop)
+    yield
+    stop.set()
 
 
-def fmt_pct(v):
-    return "–" if v is None else f"{v:.1f}%"
+app = FastAPI(title="DMARC Monitor", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+
+PUBLIC_PREFIXES = ("/static/", "/brand/", "/.well-known/acme-challenge/", "/healthz", "/login", "/setup")
 
 
-def fmt_int(v):
-    return f"{int(v):,}"
-
-
-def pct_class(v):
-    if v is None:
-        return "muted"
-    if v >= 98:
-        return "good"
-    if v >= 90:
-        return "warn"
-    return "bad"
-
-
-templates.env.filters.update(pct=fmt_pct, num=fmt_int, pct_class=pct_class)
-templates.env.globals["RANGES"] = list(stats.RANGES)
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    path = request.url.path
+    with dbmod.SessionLocal() as db:
+        s = app_settings.load(db)
+    request.state.settings = s
+    request.state.user = auth.read_session(s.session_secret, request.cookies.get(auth.COOKIE))
+    if path.startswith(PUBLIC_PREFIXES):
+        return await call_next(request)
+    if not s.setup_complete:
+        if path.startswith("/api/"):
+            return JSONResponse({"error": "setup not complete"}, status_code=503)
+        return RedirectResponse("/setup", status_code=303)
+    if request.state.user:
+        return await call_next(request)
+    if path.startswith("/api/"):
+        header = request.headers.get("authorization", "")
+        if s.api_token and header.lower().startswith("bearer ") and auth.hmac.compare_digest(header[7:].strip(), s.api_token):
+            return await call_next(request)
+        return JSONResponse({"error": "authentication required"}, status_code=401)
+    target = path + (("?" + request.url.query) if request.url.query else "")
+    return RedirectResponse("/login?next=" + quote(target, safe=""), status_code=303)
 
 
 def _range(request: Request) -> tuple[str, object]:
@@ -85,10 +75,6 @@ def _range(request: Request) -> tuple[str, object]:
     if key not in stats.RANGES:
         key = stats.DEFAULT_RANGE
     return key, stats.range_start(key)
-
-
-def render(request: Request, name: str, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, ctx)
 
 
 # ------------------------------------------------------------------ pages
@@ -110,6 +96,7 @@ def overview(request: Request, db: Session = Depends(get_db)):
         groups=stats.customer_groups(db, rows) if grouped else None,
         grouped=grouped,
         has_customers=db.scalar(select(func.count(Customer.id))) > 0,
+        welcome=request.query_params.get("welcome") == "1",
         last_incoming=db.scalar(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(1)),
     )
 
@@ -142,77 +129,6 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
     )
 
 
-@app.get("/customers", response_class=HTMLResponse)
-def customers_page(request: Request, db: Session = Depends(get_db)):
-    return render(
-        request,
-        "customers.html",
-        customers=list(db.scalars(select(Customer).order_by(Customer.name))),
-        domains=list(db.scalars(select(Domain).order_by(Domain.name))),
-    )
-
-
-@app.get("/customers/{cid}", response_class=HTMLResponse)
-def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
-    cust = db.get(Customer, cid)
-    if cust is None:
-        raise HTTPException(404, "Unknown customer")
-    rkey, since = _range(request)
-    ids = [d.id for d in cust.domains]
-    return render(
-        request,
-        "customer.html",
-        range=rkey,
-        customer=cust,
-        totals=stats.totals(db, since, ids),
-        chart=volume_chart(stats.daily_series(db, since, ids)),
-        rows=stats.domain_table(db, since, ids),
-        sources=stats.source_table(db, since, ids, limit=25),
-    )
-
-
-@app.post("/customers")
-def create_customer(name: str = Form(...), db: Session = Depends(get_db)):
-    name = name.strip()
-    if name and not db.scalar(select(Customer).where(Customer.name == name)):
-        db.add(Customer(name=name))
-        db.commit()
-    return RedirectResponse("/customers", status_code=303)
-
-
-@app.post("/customers/{cid}/delete")
-def delete_customer(cid: int, db: Session = Depends(get_db)):
-    cust = db.get(Customer, cid)
-    if cust:
-        for d in cust.domains:
-            d.customer_id = None
-        db.delete(cust)
-        db.commit()
-    return RedirectResponse("/customers", status_code=303)
-
-
-@app.post("/domains/{name}/customer")
-def assign_customer(name: str, customer_id: str = Form(""), next: str = Form("/customers"), db: Session = Depends(get_db)):
-    dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
-    if dom is None:
-        raise HTTPException(404)
-    dom.customer_id = int(customer_id) if customer_id else None
-    db.commit()
-    if not next.startswith("/") or next.startswith("//"):
-        next = "/customers"
-    return RedirectResponse(next, status_code=303)
-
-
-@app.post("/domains")
-def add_domain(name: str = Form(...), db: Session = Depends(get_db)):
-    """Pre-register a domain so it shows up before its first report arrives."""
-    name = name.strip().lower()
-    if name:
-        get_or_create_domain(db, name)
-        db.commit()
-    return RedirectResponse("/customers", status_code=303)
-
-
 @app.get("/reports/{rid}", response_class=HTMLResponse)
 def report_detail(rid: int, request: Request, db: Session = Depends(get_db)):
     rep = db.get(Report, rid)
@@ -229,11 +145,7 @@ def ingest_page(request: Request, db: Session = Depends(get_db)):
         request,
         "ingest.html",
         messages=msgs,
-        smtp_port=config.SMTP_PORT,
-        dmarc_address=config.DMARC_ADDRESS,
-        tlsrpt_address=config.TLSRPT_ADDRESS,
-        dmarc_local=config.DMARC_LOCAL,
-        tlsrpt_local=config.TLSRPT_LOCAL,
+        smtp_port=config.SMTP_PUBLIC_PORT,
         flash=request.query_params.get("msg"),
     )
 
@@ -303,8 +215,9 @@ def check_page(request: Request, domain: str = "", db: Session = Depends(get_db)
 @app.get("/tools/generate", response_class=HTMLResponse)
 def generate_page(request: Request):
     values = {k: v for k, v in request.query_params.items() if k in TAG_ORDER or k == "domain"}
-    if "rua" not in values and config.DMARC_ADDRESS:
-        values["rua"] = "mailto:" + config.DMARC_ADDRESS
+    st = request.state.settings
+    if "rua" not in values and st.dmarc_address:
+        values["rua"] = "mailto:" + st.dmarc_address
     values.setdefault("p", "none")
     values["domain"] = normalise_domain(values.get("domain", ""))
     return render(request, "generate.html", v=values, record=build_record(values), tag_help=TAG_HELP)
@@ -326,8 +239,9 @@ def tlsrpt_check_page(request: Request, domain: str = ""):
 
 @app.get("/tools/tlsrpt/generate", response_class=HTMLResponse)
 def tlsrpt_generate_page(request: Request, domain: str = "", rua: str = ""):
-    if not rua and config.TLSRPT_ADDRESS:
-        rua = "mailto:" + config.TLSRPT_ADDRESS
+    st = request.state.settings
+    if not rua and st.tlsrpt_address:
+        rua = "mailto:" + st.tlsrpt_address
     domain = normalise_domain(domain)
     return render(request, "tlsrpt_generate.html", domain=domain, rua=rua,
                   record=tlsrpt_record.build_record(rua))
@@ -436,3 +350,9 @@ def api_customers(request: Request, db: Session = Depends(get_db)):
 def healthz(db: Session = Depends(get_db)):
     db.execute(select(1))
     return {"ok": True}
+
+
+from . import routes_admin, routes_customers  # noqa: E402
+
+app.include_router(routes_admin.router)
+app.include_router(routes_customers.router)

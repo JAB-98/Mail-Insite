@@ -7,14 +7,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import send_sample_reports as sample  # noqa: E402
 
-from app import db as dbmod  # noqa: E402
 from app import ingest, parser, stats  # noqa: E402
 from app.models import Domain, Record, Report  # noqa: E402
 
@@ -34,16 +31,6 @@ NS_XML = b"""<?xml version="1.0"?>
     <identifiers><header_from>customer.example</header_from></identifiers>
     <auth_results><dkim><domain>customer.example</domain><result>pass</result></dkim></auth_results></record>
 </feedback>"""
-
-
-@pytest.fixture()
-def db(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    monkeypatch.setattr(dbmod, "engine", engine)
-    monkeypatch.setattr(dbmod, "SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
-    dbmod.init_db()
-    with dbmod.SessionLocal() as s:
-        yield s
 
 
 def sample_email(kind="zip", domain="example.com", day_offset=1):
@@ -128,21 +115,18 @@ def test_stats(db):
     assert src and src[0].totals.messages >= src[-1].totals.messages
 
 
-def test_web_pages(db):
-    from fastapi.testclient import TestClient
-
-    from app.web import app
-
+def test_web_pages(db, client):
     raw, _ = sample_email("zip")
     ingest.ingest_email(db, raw, "x@google.com", ["d@x"])
-    with TestClient(app) as c:
+    c = client
+    if True:
         assert c.get("/").status_code == 200
         r = c.get("/domains/example.com?range=7d")
         assert r.status_code == 200 and "Sending sources" in r.text
         rid = db.scalar(select(Report.id))
         assert c.get(f"/reports/{rid}").status_code == 200
         assert c.get("/ingest").status_code == 200
-        c.post("/customers", data={"name": "Acme"})
+        c.post("/customers", data={"name": "Acme", "domains": ""})
         c.post("/domains/example.com/customer", data={"customer_id": "1"})
         assert db.scalar(select(Domain).where(Domain.name == "example.com")).customer_id == 1
         assert "Acme" in c.get("/?group=customer").text

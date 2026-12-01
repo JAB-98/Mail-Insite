@@ -1,16 +1,36 @@
-# DMARC monitor stack:
-#   db    - PostgreSQL holding domains, reports and records
-#   smtp  - receive-only SMTP server with two mailboxes: dmarc@MAIL_DOMAIN and tlsrpt@MAIL_DOMAIN
-#   web   - dashboard, DMARC record checker/generator and JSON API on http://localhost:8080
+# DMARC Monitor stack
+#   db    - PostgreSQL: domains, customers, reports, settings
+#   smtp  - receive-only SMTP server with two mailboxes (DMARC and TLS-RPT),
+#           STARTTLS on 25 and implicit TLS on 465
+#   web   - dashboard, setup wizard, settings, record tools and JSON API on :8080;
+#           also answers Let's Encrypt HTTP-01 challenges on port 80
+#
+# First start: docker compose up -d --build, open http://<server>:8080 and
+# follow the setup wizard. The one-time setup code is in: docker compose logs web
 name: dmarc-monitor
+
+x-app: &app
+  build:
+    context: .
+    args:
+      APP_VERSION: ${APP_VERSION:-}
+      BUILD_COMMIT: ${BUILD_COMMIT:-}
+      BUILD_DATE: ${BUILD_DATE:-}
+      SOURCE_URL: ${SOURCE_URL:-}
+  image: dmarc-monitor:${APP_VERSION:-latest}
+  restart: unless-stopped
+  volumes:
+    - appdata:/data
+  depends_on:
+    db:
+      condition: service_healthy
 
 x-app-env: &app-env
   DATABASE_URL: postgresql+psycopg://dmarc:${POSTGRES_PASSWORD:-dmarc}@db:5432/dmarc
   STORE_RAW_MESSAGES: ${STORE_RAW_MESSAGES:-true}
-  # Two mailboxes are created on this domain: dmarc@ and tlsrpt@
-  MAIL_DOMAIN: ${MAIL_DOMAIN:-}
-  DMARC_MAILBOX: ${DMARC_MAILBOX:-dmarc}
-  TLSRPT_MAILBOX: ${TLSRPT_MAILBOX:-tlsrpt}
+  DNS_RESOLVERS: ${DNS_RESOLVERS:-}
+  SMTP_PUBLIC_PORT: ${SMTP_PUBLISH_PORT:-25}
+  SMTPS_PUBLIC_PORT: ${SMTPS_PUBLISH_PORT:-465}
 
 services:
   db:
@@ -29,34 +49,26 @@ services:
       retries: 20
 
   smtp:
-    build: .
-    restart: unless-stopped
+    <<: *app
     command: ["python", "-m", "app.smtp_server"]
     environment:
       <<: *app-env
       SMTP_PORT: "2525"
+      SMTPS_PORT: "4465"
     ports:
-      # Host port 25 for real MX delivery; change SMTP_PUBLISH_PORT if 25 is taken.
-      - "${SMTP_PUBLISH_PORT:-25}:2525"
-    depends_on:
-      db:
-        condition: service_healthy
+      - "${SMTP_PUBLISH_PORT:-25}:2525"     # SMTP + STARTTLS (where reports arrive)
+      - "${SMTPS_PUBLISH_PORT:-465}:4465"   # SMTPS, implicit TLS
 
   web:
-    build: .
-    restart: unless-stopped
+    <<: *app
     environment:
       <<: *app-env
-      SMTP_PORT: ${SMTP_PUBLISH_PORT:-25}
-      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
-      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
-      # Optional DNS servers for the record checker (comma separated). Default: Docker's resolver.
-      DNS_RESOLVERS: ${DNS_RESOLVERS:-}
     ports:
       - "${WEB_PUBLISH_PORT:-8080}:8080"
-    depends_on:
-      db:
-        condition: service_healthy
+      # Let's Encrypt HTTP-01 challenge. If something else already uses port 80
+      # (e.g. a reverse proxy), remove this line and forward
+      # /.well-known/acme-challenge/ on your mail host name to web:8080 instead.
+      - "${ACME_HTTP_PORT:-80}:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
       interval: 30s
@@ -65,3 +77,4 @@ services:
 
 volumes:
   pgdata:
+  appdata:

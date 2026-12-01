@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}About · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="narrow card" style="max-width:640px">
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+    {% if s.logo_mime %}<img src="/brand/logo" alt="" style="height:40px">{% else %}<img src="/static/favicon.svg" alt="" style="height:40px">{% endif %}
+    <div><h1 style="margin:0">{{ s.app_name }}</h1><div class="sub">DMARC and SMTP TLS report monitoring</div></div>
+  </div>
+  <table class="kv"><tbody>
+    <tr><th>Version</th><td class="mono">{{ BUILD.version }}</td></tr>
+    <tr><th>Build</th><td class="mono">{{ BUILD.commit or 'local build' }}{% if BUILD.date %} · {{ BUILD.date }}{% endif %}</td></tr>
+    {% if s.copyright_holder %}<tr><th>Copyright</th><td>© {{ YEAR }} {{ s.copyright_holder }}</td></tr>{% endif %}
+    {% if BUILD.source %}<tr><th>Source</th><td><a href="{{ BUILD.source }}" rel="noopener">{{ BUILD.source }}</a></td></tr>{% endif %}
+    <tr><th>Features</th><td>DMARC {{ 'on' if s.dmarc_enabled else 'off' }} · TLS-RPT {{ 'on' if s.tlsrpt_enabled else 'off' }}</td></tr>
+  </tbody></table>
+  <p class="muted" style="margin-bottom:0">Built with FastAPI, SQLAlchemy, aiosmtpd, dnspython, cryptography and certbot. Implements RFC 7489 (DMARC), RFC 8460 (SMTP TLS Reporting) and RFC 8461 (MTA-STS) checks.</p>
+</div>
+{% endblock %}

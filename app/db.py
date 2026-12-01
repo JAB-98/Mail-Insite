@@ -39,7 +39,11 @@ def init_db(retries: int = 30) -> None:
 
 # Columns added after the first release. create_all() does not alter existing
 # tables, so add them here (idempotent).
-_NEW_COLUMNS = [("incoming_messages", "mailbox", "VARCHAR(20)")]
+_NEW_COLUMNS = [
+    ("incoming_messages", "mailbox", "VARCHAR(20)"),
+    ("customers", "contact_name", "VARCHAR(200)"),
+    ("customers", "contact_email", "VARCHAR(300)"),
+]
 
 
 def _add_missing_columns() -> None:

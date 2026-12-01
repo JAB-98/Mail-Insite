@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields, record_table %}
+{% block title %}Setup · {{ s.app_name }}{% endblock %}
+{% set labels = {'account': 'Admin account', 'brand': 'Branding', 'mail': 'Mailboxes', 'tls': 'TLS certificate', 'dns': 'DNS records'} %}
+{% block content %}
+<div class="narrow" style="max-width:760px">
+  <h1>Welcome. Let's set up {{ s.app_name }}</h1>
+  <p class="sub" style="margin-bottom:16px">Five quick steps. You can change everything later under Settings.</p>
+  <ol class="steps">
+    {% for st in steps %}<li class="{{ 'on' if st == step else ('done' if loop.index0 < steps.index(step) else '') }}">{{ loop.index }}. {{ labels[st] }}</li>{% endfor %}
+  </ol>
+  {{ errors_box(errors) }}
+
+  {% if step == 'account' %}
+  <form class="card stack" method="post" action="/setup/account">
+    <h2>Create the admin account</h2>
+    {% if has_account %}<div class="alert">An admin account already exists. Enter the setup code and a new password to continue.</div>{% endif %}
+    <label>Setup code <small>Printed in the web container's log on first start. Run <code>docker compose logs web | grep -A1 "setup code"</code> on the server.</small>
+      <input type="text" name="code" required autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="font-family:var(--mono);max-width:220px"></label>
+    <label>Username<input type="text" name="username" value="{{ s.admin_user or 'admin' }}" required autocomplete="username"></label>
+    <label>Password <small>At least 10 characters.</small><input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
+    <label>Repeat password<input type="password" name="password2" minlength="10" required autocomplete="new-password"></label>
+    <div class="actions"><span></span><button class="primary">Continue</button></div>
+  </form>
+
+  {% elif step == 'brand' %}
+  <form class="card stack" method="post" action="/setup/brand" enctype="multipart/form-data">
+    <h2>Branding</h2>
+    {{ brand_fields(s) }}
+    <div class="actions"><span></span><button class="primary">Continue</button></div>
+  </form>
+
+  {% elif step == 'mail' %}
+  <form class="card stack" method="post" action="/setup/mail">
+    <h2>Mailboxes</h2>
+    <p class="muted" style="margin-top:0">The SMTP server creates two mailboxes on your mail domain and rejects all other addresses.</p>
+    {{ mail_fields(s) }}
+    <div class="actions"><a href="/setup?step=brand">Back</a><button class="primary">Continue</button></div>
+  </form>
+
+  {% elif step == 'tls' %}
+  <form class="card stack" method="post" action="/setup/tls">
+    <h2>TLS certificate for the SMTP server</h2>
+    <p class="muted" style="margin-top:0">Senders use STARTTLS on port 25 to encrypt reports in transit. Port 465 offers TLS from the first byte.</p>
+    {{ tls_fields(s) }}
+    <label class="check"><input type="checkbox" name="issue_now"> <span>Request the Let's Encrypt certificate now<small>Only if DNS for {{ s.mx_host or 'the mail host' }} already points here and port 80 is open. Otherwise it is requested automatically later, or from Settings.</small></span></label>
+    <div class="actions"><a href="/setup?step=mail">Back</a><button class="primary">Continue</button></div>
+  </form>
+
+  {% elif step == 'dns' %}
+  <div class="card">
+    <h2>DNS records for {{ s.mail_domain }}</h2>
+    <p class="muted" style="margin-top:0">Add these to the DNS zone of <strong>{{ s.mail_domain }}</strong> so reports can reach this server. Statuses are checked live; it is fine to finish setup first and come back to this list under Settings → Mail server DNS.</p>
+    {{ record_table(records) }}
+    <p style="margin-bottom:0"><a href="/mail-dns.zone">Download as zone file</a></p>
+  </div>
+  <form method="post" action="/setup/dns" class="actions">
+    <a href="/setup?step=tls">Back</a>
+    <button class="primary">Finish setup</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

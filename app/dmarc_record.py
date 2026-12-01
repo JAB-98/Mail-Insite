@@ -193,6 +193,22 @@ def txt_lookup(name: str) -> list[str] | None:
     return [b"".join(r.strings).decode("utf-8", "replace") for r in ans]
 
 
+def dns_lookup(name: str, rtype: str) -> list[str] | None:
+    """Generic lookup returning text values (MX as 'pref host'). None = no such record."""
+    import dns.exception
+    import dns.resolver
+
+    try:
+        ans = _resolver().resolve(name, rtype)
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        return None
+    except dns.exception.DNSException as exc:
+        raise DnsError(f"DNS lookup for {name} failed: {exc.__class__.__name__}") from exc
+    if rtype == "TXT":
+        return [b"".join(r.strings).decode("utf-8", "replace") for r in ans]
+    return [r.to_text().rstrip(".").lower() for r in ans]
+
+
 @dataclass
 class CheckResult:
     domain: str

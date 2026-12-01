@@ -1,32 +1,19 @@
 import gzip
-import importlib
 import json
 import random
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pytest
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import send_sample_reports as sample  # noqa: E402
 
-from app import config, ingest, stats  # noqa: E402
 from app import db as dbmod  # noqa: E402
+from app import ingest, stats  # noqa: E402
 from app.models import IncomingMessage, TlsFailure, TlsReport  # noqa: E402
-
-
-@pytest.fixture()
-def db(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    monkeypatch.setattr(dbmod, "engine", engine)
-    monkeypatch.setattr(dbmod, "SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
-    dbmod.init_db()
-    with dbmod.SessionLocal() as s:
-        yield s
 
 
 def tls_email(domain="example.com", seed=3, days_ago=1):
@@ -39,20 +26,20 @@ def tls_email(domain="example.com", seed=3, days_ago=1):
     return sample.make_tls_message(domain, "Google Inc.", "tls@google.com", rep, begin, "tlsrpt@x").as_bytes(), rep
 
 
-def test_mailbox_routing(monkeypatch):
-    monkeypatch.setenv("MAIL_DOMAIN", "Reports.Example.com")
-    importlib.reload(config)
-    try:
-        assert config.mailbox_for("<dmarc@reports.example.com>") == "dmarc"
-        assert config.mailbox_for("TLSRPT@reports.example.com") == "tlsrpt"
-        assert config.mailbox_for("dmarc@other.example") is None
-        assert config.mailbox_for("postmaster@reports.example.com") is None
-    finally:
-        monkeypatch.delenv("MAIL_DOMAIN")
-        importlib.reload(config)
-    assert config.mailbox_for("dmarc@anything.example") == "dmarc"
-    assert config.mailbox_for("tlsrpt+x@anything.example") == "tlsrpt"
-    assert config.mailbox_for("bob@anything.example") is None
+def test_mailbox_routing():
+    from app.settings import Settings
+
+    st = Settings(mail_domain="reports.example.com")
+    assert st.mailbox_for("<dmarc@reports.example.com>") == "dmarc"
+    assert st.mailbox_for("TLSRPT@reports.example.com") == "tlsrpt"
+    assert st.mailbox_for("dmarc@other.example") is None
+    assert st.mailbox_for("postmaster@reports.example.com") is None
+    st.tlsrpt_enabled = False
+    assert st.mailbox_for("tlsrpt@reports.example.com") is None
+    open_st = Settings()
+    assert open_st.mailbox_for("dmarc@anything.example") == "dmarc"
+    assert open_st.mailbox_for("tlsrpt+x@anything.example") == "tlsrpt"
+    assert open_st.mailbox_for("bob@anything.example") is None
 
 
 def test_ingest_tls_report(db):
@@ -74,7 +61,7 @@ def test_tls_upload_json(db):
     assert inc.reports_new == 1 and inc.mailbox == "tlsrpt"
 
 
-def test_tls_stats_and_pages(db):
+def test_tls_stats_and_pages(db, client):
     for d in (1, 2, 3):
         ingest.ingest_email(db, tls_email(days_ago=d)[0])
     since = stats.range_start("30d")
@@ -84,11 +71,8 @@ def test_tls_stats_and_pages(db):
     f = stats.tls_failures(db, since)
     assert f[0].result_type == "certificate-expired" and f[0].sessions == 15
 
-    from fastapi.testclient import TestClient
-
-    from app.web import app
-
-    with TestClient(app) as c:
+    c = client
+    if True:
         r = c.get("/domains/example.com")
         assert r.status_code == 200 and "certificate-expired" in r.text and "MTA-STS" in r.text
         assert "TLS success" in c.get("/").text

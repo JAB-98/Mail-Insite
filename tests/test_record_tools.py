@@ -74,13 +74,12 @@ def test_build_roundtrip():
     assert dr.parse_record(rec).valid
 
 
-def test_pages(monkeypatch):
-    from fastapi.testclient import TestClient
-
+def test_pages(monkeypatch, client):
     from app import web
 
     monkeypatch.setattr(web, "check_domain", lambda d: dr.check_domain(d, fake))
-    with TestClient(web.app) as c:
+    c = client
+    if True:
         r = c.get("/tools/check?domain=good.example")
         assert r.status_code == 200 and "Valid record" in r.text and "Edit in generator" in r.text
         assert "p=reject" in c.get("/tools/generate?domain=good.example&p=reject").text

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import tool_tabs %}
-{% block title %}Generate TLS-RPT record · DMARC Monitor{% endblock %}
+{% block title %}Generate TLS-RPT record · {{ s.app_name }}{% endblock %}
 {% block content %}
-{{ tool_tabs('generate', 'tlsrpt', domain) }}
+{{ tool_tabs('generate', 'tlsrpt', domain, s) }}
 <div class="head"><div><h1>Generate a TLS-RPT record</h1><div class="sub">Sending servers will send daily reports of TLS failures on mail to your domain to these addresses.</div></div></div>
 <div class="grid2">
   <form class="card gen" method="get" action="/tools/tlsrpt/generate" id="gen">
@@ -45,11 +45,6 @@
   }
   $("gen").addEventListener("input", update);
   $("gen").addEventListener("submit", (e) => e.preventDefault());
-  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", () => {
-    navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => {
-      const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
-    });
-  }));
   update();
 })();
 </script>

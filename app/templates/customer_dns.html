@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_forms.html" import record_table, status_pill %}
+{% block title %}DNS setup for {{ customer.name }} · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><div class="sub"><a href="/customers">Customers</a> · <a href="/customers/{{ customer.id }}">{{ customer.name }}</a></div>
+    <h1>Domains and DNS setup</h1>
+    <div class="sub">Every record needed for {{ customer.name }}'s reports to reach {{ s.mail_domain or 'this server' }}. Checked live just now.</div></div>
+  <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap">
+    <a href="/customers/{{ customer.id }}/dns.zone"><button type="button">Download records</button></a>
+    <button type="button" onclick="window.print()">Print / save as PDF</button>
+  </div>
+</div>
+<nav class="tabs no-print" aria-label="Customer sections">
+  <a href="/customers/{{ customer.id }}">Statistics</a>
+  <a href="/customers/{{ customer.id }}/dns" class="on">Domains and DNS setup</a>
+</nav>
+{% if flash %}<div class="alert no-print" role="status">{{ flash }}</div>{% endif %}
+{% if not s.mail_domain %}
+<div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first; every record points at it.</div>
+{% endif %}
+
+<form class="card stack no-print" method="post" action="/customers/{{ customer.id }}/domains">
+  <h2>Add domains</h2>
+  <label style="margin-bottom:8px">Domains <small>One per line, or separated by commas. A domain already owned by another customer moves here.</small>
+    <textarea name="domains" placeholder="example.com&#10;example.co.nz" style="min-height:60px"></textarea></label>
+  <button class="primary">Add</button>
+</form>
+
+{% if s.dmarc_enabled and s.mail_domain %}
+<div class="card">
+  <h2>How reporting gets here</h2>
+  <ol style="margin:0;padding-left:18px">
+    <li>The customer publishes a <code>_dmarc</code>{% if s.tlsrpt_enabled %} and a <code>_smtp._tls</code>{% endif %} record on each domain, pointing at
+      <code>{{ s.dmarc_address }}</code>{% if s.tlsrpt_enabled %} and <code>{{ s.tlsrpt_address }}</code>{% endif %}.</li>
+    <li>Because {{ s.mail_domain }} is a different domain, DMARC also needs <strong>delegated reporting</strong>: a record in <em>your</em> zone saying {{ s.mail_domain }} accepts reports for the customer's domain.
+      {% if wildcard %}<span class="pill good">✓ Your wildcard record <code>*._report._dmarc.{{ s.mail_domain }}</code> covers every domain</span>{% else %}Add the per-domain record below, or once add the wildcard <code>*._report._dmarc.{{ s.mail_domain }} TXT "v=DMARC1;"</code> (see <a href="/mail-dns">Mail server DNS</a>).{% endif %}</li>
+    {% if s.tlsrpt_enabled %}<li>TLS-RPT needs no delegation record.</li>{% endif %}
+  </ol>
+</div>
+{% endif %}
+
+{% for domain, recs in guide.items() %}
+<div class="card domain-block">
+  <h3>{{ domain }} {{ status_pill(summarise(recs)) }}
+    <span class="no-print" style="margin-left:auto;display:flex;gap:10px;font-weight:400;font-size:13px">
+      <a href="/domains/{{ domain }}">Statistics</a>
+      {% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain }}">Check DMARC</a>{% endif %}
+      {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain }}">Check TLS-RPT</a>{% endif %}
+      <form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" onsubmit="return confirm('Remove {{ domain }} from {{ customer.name|e }}? Report history is kept.')"><button class="link">Remove</button></form>
+    </span>
+  </h3>
+  {% if recs %}{{ record_table(recs, show_zone=True) }}{% else %}<p class="muted" style="margin:0">Turn on DMARC or TLS-RPT in Settings to see records.</p>{% endif %}
+</div>
+{% else %}
+<div class="card"><div class="empty">No domains yet. Add the customer's domains above.</div></div>
+{% endfor %}
+
+{% if guide %}
+<div class="card">
+  <h2>Next steps for the customer</h2>
+  <ol style="margin:0;padding-left:18px">
+    <li>Publish the records marked Missing or Update in the zone shown for each (Zone column). Rows in the {{ s.mail_domain }} zone are yours to add.</li>
+    <li>Reports usually start arriving within 24 to 48 hours. They appear under each domain's statistics.</li>
+    {% if s.dmarc_enabled %}<li>New records start at <code>p=none</code> (monitor only). Once the reports show every legitimate sender passing, move to <code>p=quarantine</code>, then <code>p=reject</code>. Use the <a href="/tools/generate">generator</a> to build the stricter record.</li>{% endif %}
+    {% if s.tlsrpt_enabled %}<li>TLS-RPT is most useful with MTA-STS or DANE on the customer's domain, which tell senders to require encryption.</li>{% endif %}
+  </ol>
+</div>
+{% endif %}
+{% endblock %}

@@ -8,14 +8,15 @@
   </div>
   {{ range_picker(range, '&group=customer' if grouped else '') }}
 </div>
-{{ tiles(totals) }}
-{% if tls_total.sessions %}
+{% if welcome %}<div class="alert good" role="status">Setup complete. Next: add your <a href="/customers">customers and their domains</a>, then follow each customer's DNS setup. Your own mail server records are under <a href="/mail-dns">Settings → Mail server DNS</a>.</div>{% endif %}
+{% if s.dmarc_enabled %}{{ tiles(totals) }}{% endif %}
+{% if s.tlsrpt_enabled and tls_total.sessions %}
 <div class="tiles">
   <div class="tile"><div class="k">TLS sessions (TLS-RPT)</div><div class="v">{{ tls_total.sessions|num }}</div><div class="n">{{ tls_total.reports|num }} reports</div></div>
   <div class="tile"><div class="k">TLS success</div><div class="v {{ tls_total.success_pct|pct_class }}">{{ tls_total.success_pct|pct }}</div><div class="n">{{ tls_total.failure|num }} failed sessions</div></div>
 </div>
 {% endif %}
-{{ volume(chart) }}
+{% if s.dmarc_enabled %}{{ volume(chart) }}{% endif %}
 <div class="card">
   <div class="head" style="margin-bottom: 8px">
     <h2 style="margin: 0">Domains</h2>
@@ -28,7 +29,7 @@
   </div>
   {% if rows %}
   <div class="tbl-wrap"><table>
-    <thead><tr><th>Domain</th><th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM aligned</th><th class="r">SPF aligned</th><th class="r">Fail</th><th class="r">TLS success</th><th>Last report</th></tr></thead>
+    <thead><tr><th>Domain</th><th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM aligned</th><th class="r">SPF aligned</th><th class="r">Fail</th>{% if s.tlsrpt_enabled %}<th class="r">TLS success</th>{% endif %}<th>Last report</th></tr></thead>
     <tbody>
     {% macro drow(r) %}
       <tr>
@@ -39,15 +40,15 @@
         <td class="r">{{ r.totals.dkim_pct|pct }}</td>
         <td class="r">{{ r.totals.spf_pct|pct }}</td>
         <td class="r {{ 'bad' if r.totals.failed }}">{{ r.totals.failed|num }}</td>
-        {% set t = tls.get(r.domain.id) %}
-        <td class="r {{ t.success_pct|pct_class if t else 'muted' }}" title="{{ (t.sessions|num ~ ' sessions') if t else 'No TLS reports' }}">{{ t.success_pct|pct if t else '–' }}</td>
+        {% if s.tlsrpt_enabled %}{% set t = tls.get(r.domain.id) %}
+        <td class="r {{ t.success_pct|pct_class if t else 'muted' }}" title="{{ (t.sessions|num ~ ' sessions') if t else 'No TLS reports' }}">{{ t.success_pct|pct if t else '–' }}</td>{% endif %}
         <td class="muted">{{ r.last_report.strftime('%Y-%m-%d') if r.last_report else '–' }}</td>
       </tr>
     {% endmacro %}
     {% if groups %}
       {% for c, t, members in groups %}
       <tr class="group-h"><td colspan="2">{% if c %}<a href="/customers/{{ c.id }}?range={{ range }}">{{ c.name }}</a>{% else %}Unassigned{% endif %}</td>
-        <td class="r">{{ t.messages|num }}</td><td>{{ passbar(t) }}</td><td class="r">{{ t.dkim_pct|pct }}</td><td class="r">{{ t.spf_pct|pct }}</td><td class="r">{{ t.failed|num }}</td><td></td><td></td></tr>
+        <td class="r">{{ t.messages|num }}</td><td>{{ passbar(t) }}</td><td class="r">{{ t.dkim_pct|pct }}</td><td class="r">{{ t.spf_pct|pct }}</td><td class="r">{{ t.failed|num }}</td>{% if s.tlsrpt_enabled %}<td></td>{% endif %}<td></td></tr>
       {% for r in members %}{{ drow(r) }}{% endfor %}
       {% endfor %}
     {% else %}

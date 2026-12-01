@@ -1,0 +1,78 @@
+{% macro errors_box(errors) -%}
+{% if errors %}<div class="alert bad" role="alert"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{%- endmacro %}
+
+{% macro brand_fields(s) -%}
+<label>Application name <small>Shown in the header, page titles and footer.</small>
+  <input type="text" name="app_name" value="{{ s.app_name }}" maxlength="80" required></label>
+<label>Logo <small>PNG, SVG, JPEG or WebP, up to 512 KB. Also used as the browser icon.</small>
+  <input type="file" name="logo" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/gif"></label>
+{% if s.logo_mime %}<div style="display:flex;gap:12px;align-items:center;margin:-6px 0 14px"><img src="/brand/logo" alt="Current logo" style="height:32px"><label class="check" style="margin:0"><input type="checkbox" name="remove_logo"> Remove logo</label></div>{% endif %}
+<label>Accent colour <small>Buttons, links and highlights. Leave empty for the default blue.</small>
+  <span style="display:flex;gap:8px;align-items:center;margin-top:4px">
+    <input type="color" id="accent-picker" value="{{ s.accent_color or '#2370cd' }}" style="width:44px;height:32px;padding:2px" oninput="document.getElementById('accent').value=this.value">
+    <input type="text" id="accent" name="accent_color" value="{{ s.accent_color }}" placeholder="#2370cd" pattern="#[0-9a-fA-F]{6}" style="max-width:140px">
+  </span></label>
+<label>Copyright holder <small>Shown in the footer as © {{ YEAR }} …</small>
+  <input type="text" name="copyright_holder" value="{{ s.copyright_holder }}" maxlength="120" placeholder="Your company Ltd"></label>
+<label>Footer text <small>Optional, e.g. a support contact.</small>
+  <input type="text" name="footer_text" value="{{ s.footer_text }}" maxlength="200"></label>
+{%- endmacro %}
+
+{% macro mail_fields(s) -%}
+<label>Mail domain <small>The domain whose MX points at this server. Reports are sent to mailboxes at this domain.</small>
+  <input type="text" name="mail_domain" value="{{ s.mail_domain }}" placeholder="reports.example.com"></label>
+<label>Mail server host name <small>The MX host name and the name on the TLS certificate. Leave empty to use the mail domain itself.</small>
+  <input type="text" name="smtp_hostname" value="{{ s.smtp_hostname }}" placeholder="mx.reports.example.com"></label>
+<label>Server public IPv4 <small>Optional. Used to fill in the A record in the DNS guide.</small>
+  <input type="text" name="public_ipv4" value="{{ s.public_ipv4 }}" placeholder="203.0.113.10"></label>
+<label>Server public IPv6 <small>Optional.</small>
+  <input type="text" name="public_ipv6" value="{{ s.public_ipv6 }}" placeholder="2001:db8::10"></label>
+<fieldset class="card" style="margin:0 0 14px">
+  <legend style="font-weight:600;padding:0 4px">DMARC</legend>
+  <label class="check"><input type="checkbox" name="dmarc_enabled" {{ 'checked' if s.dmarc_enabled }}> <span>Receive and report DMARC aggregate reports<small>When off, the DMARC mailbox rejects mail and DMARC pages are hidden.</small></span></label>
+  <label style="margin-bottom:0">Mailbox name <input type="text" name="dmarc_mailbox" value="{{ s.dmarc_mailbox }}" required pattern="[a-z0-9][a-z0-9._\-]*"></label>
+</fieldset>
+<fieldset class="card" style="margin:0 0 14px">
+  <legend style="font-weight:600;padding:0 4px">TLS-RPT</legend>
+  <label class="check"><input type="checkbox" name="tlsrpt_enabled" {{ 'checked' if s.tlsrpt_enabled }}> <span>Receive and report SMTP TLS reports<small>When off, the TLS-RPT mailbox rejects mail and TLS pages are hidden.</small></span></label>
+  <label style="margin-bottom:0">Mailbox name <input type="text" name="tlsrpt_mailbox" value="{{ s.tlsrpt_mailbox }}" required pattern="[a-z0-9][a-z0-9._\-]*"></label>
+</fieldset>
+{%- endmacro %}
+
+{% macro tls_fields(s) -%}
+<label>Certificate for the SMTP server
+  <select name="tls_mode">
+    <option value="letsencrypt" {{ 'selected' if s.tls_mode == 'letsencrypt' }}>Let's Encrypt (free, trusted, renews automatically)</option>
+    <option value="self-signed" {{ 'selected' if s.tls_mode == 'self-signed' }}>Self-signed (encrypted, not verified; fine for report delivery)</option>
+    <option value="off" {{ 'selected' if s.tls_mode == 'off' }}>Off (no STARTTLS, no port 465)</option>
+  </select></label>
+<label>Let's Encrypt contact email <small>Let's Encrypt sends expiry warnings here.</small>
+  <input type="email" name="letsencrypt_email" value="{{ s.letsencrypt_email }}" placeholder="admin@example.com"></label>
+<label class="check"><input type="checkbox" name="letsencrypt_staging" {{ 'checked' if s.letsencrypt_staging }}> <span>Use the Let's Encrypt staging server<small>For testing: no rate limits, but the certificate is not trusted.</small></span></label>
+<p class="muted" style="margin-top:0">Let's Encrypt checks <code>http://{{ s.mx_host or 'your-mail-host' }}/.well-known/acme-challenge/</code>, so port 80 on this server must reach the web container. Until a certificate is issued, a self-signed one is used so STARTTLS keeps working.</p>
+{%- endmacro %}
+
+{% macro status_pill(st) -%}
+{% if st == 'ok' %}<span class="pill good status">✓ OK</span>{% elif st == 'update' %}<span class="pill warn status">! Update</span>{% elif st == 'missing' %}<span class="pill bad status">✕ Missing</span>{% elif st == 'info' %}<span class="pill status">i Set manually</span>{% else %}<span class="pill status">? Unknown</span>{% endif %}
+{%- endmacro %}
+
+{% macro record_table(records, show_zone=False) -%}
+<div class="tbl-wrap"><table class="rec-table">
+  <thead><tr><th>Status</th><th>Name</th><th>Type</th><th>Value</th>{% if show_zone %}<th>Zone</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for r in records %}
+  <tr>
+    <td>{{ status_pill(r.status) }}{% if not r.required %}<div class="muted" style="font-size:11px">recommended</div>{% endif %}</td>
+    <td class="rec-value">{{ r.name }} <button type="button" class="copy" data-copy-text="{{ r.name }}">Copy</button></td>
+    <td class="mono">{{ r.rtype }}</td>
+    <td><div class="rec-value">{{ r.value }} {% if not r.value.startswith('<') %}<button type="button" class="copy" data-copy-text="{{ r.value }}">Copy</button>{% endif %}</div>
+      <div class="muted" style="font-size:12px;margin-top:4px">{{ r.purpose }}</div>
+      {% if r.note %}<div class="muted" style="font-size:12px">{{ r.note }}</div>{% endif %}
+      {% if r.current and r.status != 'ok' %}<div class="rec-cur">Currently: {{ r.current|join(' | ') }}</div>{% endif %}</td>
+    {% if show_zone %}<td class="mono" style="font-size:12px">{{ r.zone }}</td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{%- endmacro %}

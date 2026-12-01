@@ -1,45 +1,54 @@
 {% extends "base.html" %}
-{% block title %}Customers · DMARC Monitor{% endblock %}
+{% from "_macros.html" import passbar %}
+{% block title %}Customers · {{ s.app_name }}{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer. Optional: domains work fine unassigned.</div></div></div>
+<div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer and get each customer's DNS set up.</div></div></div>
+{% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
 <div class="grid2">
   <div class="card">
-    <h2>Domains</h2>
-    {% if domains %}
+    <h2>All customers</h2>
+    {% if summary %}
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Domain</th><th>Customer</th></tr></thead>
+      <thead><tr><th>Customer</th><th class="r">Domains</th>{% if s.dmarc_enabled %}<th class="r">Messages</th><th>DMARC pass</th>{% endif %}{% if s.tlsrpt_enabled %}<th class="r">TLS success</th>{% endif %}<th></th></tr></thead>
       <tbody>
-      {% for d in domains %}
-      <tr><td><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
-        <td><form class="inline" method="post" action="/domains/{{ d.name }}/customer">
-          <select name="customer_id" onchange="this.form.submit()">
-            <option value="">Unassigned</option>
-            {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == d.customer_id }}>{{ c.name }}</option>{% endfor %}
-          </select><noscript><button>Save</button></noscript>
-        </form></td></tr>
+      {% for c, t, tt in summary %}
+      <tr>
+        <td><a href="/customers/{{ c.id }}"><strong>{{ c.name }}</strong></a>{% if c.contact_name or c.contact_email %}<div class="muted">{{ c.contact_name or '' }}{% if c.contact_email %} &lt;{{ c.contact_email }}&gt;{% endif %}</div>{% endif %}</td>
+        <td class="r">{{ c.domains|length }}</td>
+        {% if s.dmarc_enabled %}<td class="r">{{ t.messages|num }}</td><td>{{ passbar(t) }}</td>{% endif %}
+        {% if s.tlsrpt_enabled %}<td class="r {{ tt.success_pct|pct_class }}">{{ tt.success_pct|pct }}</td>{% endif %}
+        <td style="white-space:nowrap"><a href="/customers/{{ c.id }}/dns">DNS setup</a></td>
+      </tr>
       {% endfor %}
       </tbody>
     </table></div>
-    {% else %}<div class="empty">No domains yet.</div>{% endif %}
+    <p class="muted" style="margin-bottom:0">Last 30 days.</p>
+    {% else %}<div class="empty">No customers yet. Add one on the right.</div>{% endif %}
   </div>
   <div>
+    <form class="card stack" method="post" action="/customers">
+      <h2>Add a customer</h2>
+      <label>Name<input type="text" name="name" required maxlength="200"></label>
+      <label>Contact name <small>Optional</small><input type="text" name="contact_name" maxlength="200"></label>
+      <label>Contact email <small>Optional</small><input type="email" name="contact_email" maxlength="300"></label>
+      <label>Domains <small>One per line, or separated by commas. You can add more later.</small><textarea name="domains" placeholder="example.com&#10;example.co.nz"></textarea></label>
+      <button class="primary">Add customer</button>
+    </form>
     <div class="card">
-      <h2>Customers</h2>
-      {% for c in customers %}
-      <div style="display:flex;justify-content:space-between;padding:4px 0">
-        <a href="/customers/{{ c.id }}">{{ c.name }}</a>
-        <span class="muted">{{ c.domains|length }} domain{{ '' if c.domains|length == 1 else 's' }}
-          <form class="inline" method="post" action="/customers/{{ c.id }}/delete"><button class="link" title="Delete customer (domains are kept)">Delete</button></form></span>
-      </div>
-      {% else %}<p class="muted">None yet.</p>{% endfor %}
-      <form class="inline" method="post" action="/customers" style="margin-top:12px">
-        <input type="text" name="name" placeholder="Customer name" required><button class="primary">Add</button>
-      </form>
-    </div>
-    <div class="card">
-      <h2>Add a domain</h2>
-      <p class="muted" style="margin-top:0">Domains are added automatically from reports. Add one here to assign it before its first report.</p>
-      <form class="inline" method="post" action="/domains"><input type="text" name="name" placeholder="example.com" required><button>Add</button></form>
+      <h2>Domains without a customer</h2>
+      {% if unassigned %}
+      <table><tbody>
+      {% for d in unassigned %}
+      <tr><td><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
+        <td><form class="inline" method="post" action="/domains/{{ d.name }}/customer">
+          <select name="customer_id" onchange="this.form.submit()" aria-label="Customer for {{ d.name }}">
+            <option value="">Unassigned</option>
+            {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select><noscript><button>Save</button></noscript>
+        </form></td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% else %}<p class="muted" style="margin:0">Every domain belongs to a customer.</p>{% endif %}
     </div>
   </div>
 </div>

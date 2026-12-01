@@ -1,14 +1,30 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DATA_DIR=/data
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
+
+COPY VERSION ./
 COPY app ./app
 COPY scripts ./scripts
 
-RUN useradd --system --uid 10001 dmarc
-USER dmarc
+# Build information shown in the footer and About page
+ARG APP_VERSION=""
+ARG BUILD_COMMIT=""
+ARG BUILD_DATE=""
+ARG SOURCE_URL=""
+ENV APP_VERSION=${APP_VERSION} BUILD_COMMIT=${BUILD_COMMIT} BUILD_DATE=${BUILD_DATE} SOURCE_URL=${SOURCE_URL}
 
-EXPOSE 8080 2525
-CMD ["uvicorn", "app.web:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]
+LABEL org.opencontainers.image.title="DMARC Monitor" \
+      org.opencontainers.image.description="DMARC and SMTP TLS (TLS-RPT) report monitoring with a built-in SMTP receiver" \
+      org.opencontainers.image.revision=${BUILD_COMMIT} \
+      org.opencontainers.image.created=${BUILD_DATE} \
+      org.opencontainers.image.source=${SOURCE_URL}
+
+RUN useradd --system --uid 10001 dmarc && mkdir -p /data && chown dmarc /data
+USER dmarc
+VOLUME ["/data"]
+
+EXPOSE 8080 2525 4465
+CMD ["uvicorn", "app.web:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]

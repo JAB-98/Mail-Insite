@@ -44,15 +44,14 @@ def test_build():
     assert tr.parse_record(rec).valid
 
 
-def test_pages(monkeypatch):
-    from fastapi.testclient import TestClient
-
+def test_pages(monkeypatch, client):
     from app import web
 
     monkeypatch.setattr(web.tlsrpt_record, "txt_lookup", fake)
     monkeypatch.setattr(web.tlsrpt_record, "check_domain",
                         lambda d, lookup=fake, _f=tr.check_domain: _f(d, lookup))
-    with TestClient(web.app) as c:
+    c = client
+    if True:
         r = c.get("/tools/tlsrpt/check?domain=good.example")
         assert r.status_code == 200 and "Valid record" in r.text and "MTA-STS" in r.text
         g = c.get("/tools/tlsrpt/generate?domain=good.example&rua=a@b.com")

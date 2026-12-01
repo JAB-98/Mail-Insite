@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_forms.html" import record_table %}
+{% block title %}Mail server DNS · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><div class="sub"><a href="/settings">Settings</a></div><h1>Mail server DNS</h1>
+    <div class="sub">Records in the <strong>{{ s.mail_domain or 'mail domain' }}</strong> zone that make reports arrive at this server. Checked live.</div></div>
+  <div class="no-print"><a href="/mail-dns.zone"><button type="button">Download zone file</button></a></div>
+</div>
+{% if not s.mail_domain %}
+<div class="alert bad">Set the mail domain under <a href="/settings#mail">Settings</a> first.</div>
+{% else %}
+<div class="card">{{ record_table(records) }}</div>
+<div class="grid2">
+  <div class="card">
+    <h2>Also needed outside DNS</h2>
+    <ul style="margin:0;padding-left:18px">
+      <li>Inbound TCP port <strong>{{ ports[0] }}</strong> (SMTP with STARTTLS) and <strong>{{ ports[1] }}</strong> (SMTPS) open to the internet.</li>
+      {% if s.tls_mode == 'letsencrypt' %}<li>Port <strong>80</strong> forwarded to the web container so Let's Encrypt can verify <code>{{ s.mx_host }}</code>.</li>{% endif %}
+      <li>Reverse DNS (PTR) for {{ s.public_ipv4 or "the server's IP" }} set to <code>{{ s.mx_host }}</code> at your hosting provider. Not strictly required to receive mail, but some senders check it.</li>
+      <li>Many home and cloud networks block inbound port 25; check with your provider.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Per-customer records</h2>
+    <p style="margin-top:0">Each customer domain also needs its own <code>_dmarc</code> and <code>_smtp._tls</code> records pointing here. Open a customer and choose <strong>DNS setup</strong> for the exact records, with live status.</p>
+    <a href="/customers">Go to customers</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

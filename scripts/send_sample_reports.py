@@ -12,6 +12,7 @@ import io
 import json
 import random
 import smtplib
+import ssl
 import zipfile
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -127,11 +128,20 @@ def main():
     ap.add_argument("--to", default="dmarc@reports.example.com", help="DMARC mailbox")
     ap.add_argument("--tls-to", default="tlsrpt@reports.example.com", help="TLS-RPT mailbox")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--no-starttls", action="store_true", help="Send in plain text even if STARTTLS is offered")
     args = ap.parse_args()
     rng = random.Random(args.seed)
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     sent = 0
     with smtplib.SMTP(args.host, args.port) as s:
+        s.ehlo()
+        if s.has_extn("starttls") and not args.no_starttls:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE  # test data to your own server; self-signed is fine
+            s.starttls(context=ctx)
+            s.ehlo()
+            print(f"STARTTLS: {s.sock.version()}")
         for d in range(args.days, 0, -1):
             begin = today - timedelta(days=d)
             end = begin + timedelta(days=1) - timedelta(seconds=1)

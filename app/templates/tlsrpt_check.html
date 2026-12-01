@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import tool_tabs, finding_icon %}
-{% block title %}Check TLS-RPT record · DMARC Monitor{% endblock %}
+{% block title %}Check TLS-RPT record · {{ s.app_name }}{% endblock %}
 {% block content %}
-{{ tool_tabs('check', 'tlsrpt', result.domain if result else '') }}
+{{ tool_tabs('check', 'tlsrpt', result.domain if result else '', s) }}
 <div class="head"><div><h1>Check a TLS-RPT record</h1><div class="sub">SMTP TLS Reporting (RFC 8460) tells sending servers where to report failed encrypted deliveries to your domain.</div></div></div>
 <div class="card">
   <form class="inline" method="get" action="/tools/tlsrpt/check" style="flex-wrap:wrap">

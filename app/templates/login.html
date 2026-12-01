@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="narrow card">
+  <h1 style="margin-bottom:16px">Sign in</h1>
+  {% if error %}<div class="alert bad" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Username<input type="text" name="username" value="{{ s.admin_user }}" autocomplete="username" required></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary">Sign in</button>
+  </form>
+</div>
+{% endblock %}

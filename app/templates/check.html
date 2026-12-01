@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "_macros.html" import tool_tabs %}
-{% block title %}Check DMARC record · DMARC Monitor{% endblock %}
+{% block title %}Check DMARC record · {{ s.app_name }}{% endblock %}
 {% macro icon(level) -%}
 {% if level == 'error' %}<span class="pill bad">✕ error</span>{% elif level == 'warning' %}<span class="pill warn">! warning</span>{% elif level == 'ok' %}<span class="pill good">✓ ok</span>{% else %}<span class="pill">i info</span>{% endif %}
 {%- endmacro %}
 {% block content %}
-{{ tool_tabs('check', 'dmarc', result.domain if result else '') }}
+{{ tool_tabs('check', 'dmarc', result.domain if result else '', s) }}
 <div class="head"><div><h1>Check a DMARC record</h1><div class="sub">Looks up the live DNS record, validates it, and checks that external report addresses are authorised.</div></div></div>
 <div class="card">
   <form class="inline" method="get" action="/tools/check" style="flex-wrap:wrap">

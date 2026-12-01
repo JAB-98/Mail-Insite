@@ -66,11 +66,11 @@
 {% else %}<div class="empty">No sources in this period.</div>{% endif %}
 {%- endmacro %}
 
-{% macro tool_tabs(action, current, domain='') -%}
+{% macro tool_tabs(action, current, domain='', s=None) -%}
 {% set q = ('?domain=' ~ (domain|urlencode)) if domain else '' %}
 <nav class="tabs" aria-label="Record type">
-  <a href="/tools/{{ action }}{{ q }}" class="{{ 'on' if current == 'dmarc' }}">DMARC</a>
-  <a href="/tools/tlsrpt/{{ action }}{{ q }}" class="{{ 'on' if current == 'tlsrpt' }}">TLS-RPT</a>
+  {% if s.dmarc_enabled %}<a href="/tools/{{ action }}{{ q }}" class="{{ 'on' if current == 'dmarc' }}">DMARC</a>{% endif %}
+  {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/{{ action }}{{ q }}" class="{{ 'on' if current == 'tlsrpt' }}">TLS-RPT</a>{% endif %}
 </nav>
 {%- endmacro %}
 

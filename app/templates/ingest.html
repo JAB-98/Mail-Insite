@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Ingest log · DMARC Monitor{% endblock %}
+{% block title %}Ingest log · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Ingest log</h1><div class="sub">Every email the SMTP receiver accepted, and every manual upload.</div></div></div>
 {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
@@ -37,16 +37,12 @@
     </div>
     <div class="card">
       <h2>Mailboxes</h2>
-      {% if dmarc_address or tlsrpt_address %}
       <table class="kv"><tbody>
-        <tr><th>DMARC</th><td class="mono" style="overflow-wrap:anywhere">{{ dmarc_address or '–' }}</td></tr>
-        <tr><th>TLS-RPT</th><td class="mono" style="overflow-wrap:anywhere">{{ tlsrpt_address or '–' }}</td></tr>
+        <tr><th>DMARC</th><td class="mono" style="overflow-wrap:anywhere">{% if s.dmarc_enabled %}{{ s.dmarc_address or s.dmarc_mailbox ~ '@ any domain' }}{% else %}<span class="muted">disabled</span>{% endif %}</td></tr>
+        <tr><th>TLS-RPT</th><td class="mono" style="overflow-wrap:anywhere">{% if s.tlsrpt_enabled %}{{ s.tlsrpt_address or s.tlsrpt_mailbox ~ '@ any domain' }}{% else %}<span class="muted">disabled</span>{% endif %}</td></tr>
       </tbody></table>
-      <p class="muted">Mail to any other address is rejected.</p>
-      {% else %}
-      <p style="margin-top:0">Accepting <code>{{ dmarc_local }}@</code> and <code>{{ tlsrpt_local }}@</code> at <em>any</em> domain. Set <code>MAIL_DOMAIN</code> to lock it to your reporting domain.</p>
-      {% endif %}
-      <p class="muted" style="margin-bottom:0">SMTP port <code>{{ smtp_port }}</code>. Point the MX record of the mail domain at this host. Use these addresses in your <a href="/tools/generate">DMARC</a> and <a href="/tools/tlsrpt/generate">TLS-RPT</a> records.</p>
+      <p class="muted">Mail to any other address is rejected. {% if not s.mail_domain %}Set the mail domain in <a href="/settings#mail">Settings</a> to lock the mailboxes to it.{% endif %}</p>
+      <p class="muted" style="margin-bottom:0">SMTP port <code>{{ smtp_port }}</code> with STARTTLS{% if s.tls_mode == 'off' %} (off){% endif %}. DNS: <a href="/mail-dns">Mail server DNS</a>.</p>
     </div>
   </div>
 </div>

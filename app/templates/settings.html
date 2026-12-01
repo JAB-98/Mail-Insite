@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_forms.html" import errors_box, brand_fields, mail_fields, tls_fields %}
+{% block title %}Settings · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Settings</h1><div class="sub">Everything chosen in the setup wizard, plus security options.</div></div></div>
+<nav class="section-nav" aria-label="Settings sections">
+  <a href="#mail">Mailboxes and features</a><a href="#tls">TLS certificate</a><a href="#brand">Branding</a><a href="/mail-dns">Mail server DNS</a><a href="#security">Security</a><a href="#api">API</a>
+</nav>
+{% if msg %}<div class="alert good" role="status">{{ msg }}</div>{% endif %}
+{{ errors_box(errors) }}
+<div class="grid2">
+  <div>
+    <form class="card stack" id="mail" method="post" action="/settings/mail">
+      <h2>Mailboxes and features</h2>
+      {{ mail_fields(s) }}
+      <p class="muted">Addresses now: {% if s.dmarc_enabled %}<code>{{ s.dmarc_address or s.dmarc_mailbox ~ '@*' }}</code>{% endif %} {% if s.tlsrpt_enabled %}<code>{{ s.tlsrpt_address or s.tlsrpt_mailbox ~ '@*' }}</code>{% endif %}</p>
+      <button class="primary">Save</button>
+    </form>
+    <form class="card stack" id="brand" method="post" action="/settings/brand" enctype="multipart/form-data">
+      <h2>Branding</h2>
+      {{ brand_fields(s) }}
+      <button class="primary">Save</button>
+    </form>
+  </div>
+  <div>
+    <div class="card" id="tls">
+      <h2>TLS certificate</h2>
+      <div class="cert">
+      {% if cert %}
+        <dl>
+          <dt>Name</dt><dd>{{ cert.names|join(', ') or cert.subject }}</dd>
+          <dt>Issuer</dt><dd>{% if cert.self_signed %}<span class="pill warn">Self-signed</span>{% elif cert.is_letsencrypt %}<span class="pill good">Let's Encrypt</span> {% endif %}<span class="muted">{{ cert.issuer }}</span></dd>
+          <dt>Expires</dt><dd class="{{ 'bad' if cert.days_left < 14 else '' }}">{{ cert.not_after.strftime('%Y-%m-%d') }} ({{ cert.days_left }} days)</dd>
+        </dl>
+      {% else %}<p class="muted">No certificate yet.</p>{% endif %}
+      </div>
+      <form class="stack" method="post" action="/settings/tls" style="margin-top:14px">
+        {{ tls_fields(s) }}
+        <button class="primary">Save</button>
+      </form>
+      <div class="actions" style="justify-content:flex-start;margin-top:12px">
+        <form method="post" action="/settings/tls/issue"><button {{ 'disabled' if s.tls_mode != 'letsencrypt' }}>Request / renew Let's Encrypt now</button></form>
+        <form method="post" action="/settings/tls/self-signed"><button>New self-signed certificate</button></form>
+      </div>
+      {% if s.le_last_run %}
+      <details style="margin-top:12px" {{ 'open' if not s.le_last_ok }}><summary>Last Let's Encrypt run: {{ s.le_last_run.replace('T', ' ') }} UTC, {{ 'succeeded' if s.le_last_ok else 'failed' }}</summary><pre class="log">{{ s.le_last_output }}</pre></details>
+      {% endif %}
+      <p class="muted" style="margin-bottom:0">Let's Encrypt certificates are checked twice a day and renewed 30 days before expiry. The SMTP server reloads the new certificate automatically.</p>
+    </div>
+    <form class="card stack" id="security" method="post" action="/settings/password">
+      <h2>Admin password</h2>
+      <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+      <label>New password<input type="password" name="new" minlength="10" required autocomplete="new-password"></label>
+      <label>Repeat new password<input type="password" name="new2" minlength="10" required autocomplete="new-password"></label>
+      <button class="primary">Change password</button>
+    </form>
+    <div class="card" id="api">
+      <h2>API access</h2>
+      <p class="muted" style="margin-top:0">Use the JSON API (<code>/api/…</code>) from scripts with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+      <details><summary>Show token</summary><div class="rec-value" style="margin-top:6px"><span id="api-token">{{ s.api_token }}</span> <button type="button" class="copy" data-copy="api-token">Copy</button></div></details>
+      <form method="post" action="/settings/api-token" style="margin-top:10px"><button>Create a new token</button></form>
+    </div>
+  </div>
+</div>
+{% endblock %}

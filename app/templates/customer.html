@@ -1,26 +1,58 @@
 {% extends "base.html" %}
 {% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
-{% block title %}{{ customer.name }} · DMARC Monitor{% endblock %}
+{% block title %}{{ customer.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head">
-  <div><div class="sub"><a href="/customers">Customers</a></div><h1>{{ customer.name }}</h1><div class="sub">{{ rows|length }} domain{{ '' if rows|length == 1 else 's' }}</div></div>
+  <div><div class="sub"><a href="/customers">Customers</a></div><h1>{{ customer.name }}</h1>
+    <div class="sub">{{ rows|length }} domain{{ '' if rows|length == 1 else 's' }}{% if customer.contact_name or customer.contact_email %} · {{ customer.contact_name or '' }}{% if customer.contact_email %} <a href="mailto:{{ customer.contact_email }}">{{ customer.contact_email }}</a>{% endif %}{% endif %}</div></div>
   {{ range_picker(range) }}
 </div>
+<nav class="tabs" aria-label="Customer sections">
+  <a href="/customers/{{ customer.id }}" class="on">Statistics</a>
+  <a href="/customers/{{ customer.id }}/dns">Domains and DNS setup</a>
+</nav>
+{% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
+{% if s.dmarc_enabled %}
 {{ tiles(totals) }}
-{{ volume(chart) }}
+{{ volume(chart, 'DMARC volume over time') }}
+{% endif %}
+{% if s.tlsrpt_enabled and tls_total.sessions %}
+<div class="tiles">
+  <div class="tile"><div class="k">TLS sessions</div><div class="v">{{ tls_total.sessions|num }}</div><div class="n">{{ tls_total.reports|num }} reports</div></div>
+  <div class="tile"><div class="k">TLS success</div><div class="v {{ tls_total.success_pct|pct_class }}">{{ tls_total.success_pct|pct }}</div><div class="n">{{ tls_total.failure|num }} failed sessions</div></div>
+</div>
+{{ volume(tls_chart, 'TLS sessions over time', 'Successful', 'Failed', 'sessions') }}
+{% endif %}
 <div class="card">
   <h2>Domains</h2>
   {% if rows %}
   <div class="tbl-wrap"><table>
-    <thead><tr><th>Domain</th><th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM aligned</th><th class="r">SPF aligned</th><th class="r">Fail</th></tr></thead>
+    <thead><tr><th>Domain</th>{% if s.dmarc_enabled %}<th>Policy</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th>{% endif %}{% if s.tlsrpt_enabled %}<th class="r">TLS success</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
-    <tr><td><a href="/domains/{{ r.domain.name }}?range={{ range }}">{{ r.domain.name }}</a></td><td>{{ policy_pill(r.policy) }}</td>
-      <td class="r">{{ r.totals.messages|num }}</td><td>{{ passbar(r.totals) }}</td><td class="r">{{ r.totals.dkim_pct|pct }}</td><td class="r">{{ r.totals.spf_pct|pct }}</td><td class="r {{ 'bad' if r.totals.failed }}">{{ r.totals.failed|num }}</td></tr>
+    {% set t = tls.get(r.domain.id) %}
+    <tr><td><a href="/domains/{{ r.domain.name }}?range={{ range }}">{{ r.domain.name }}</a></td>
+      {% if s.dmarc_enabled %}<td>{{ policy_pill(r.policy) }}</td><td class="r">{{ r.totals.messages|num }}</td><td>{{ passbar(r.totals) }}</td><td class="r">{{ r.totals.dkim_pct|pct }}</td><td class="r">{{ r.totals.spf_pct|pct }}</td>{% endif %}
+      {% if s.tlsrpt_enabled %}<td class="r {{ t.success_pct|pct_class if t else 'muted' }}">{{ t.success_pct|pct if t else '–' }}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}<div class="empty">No domains assigned. Assign them on the <a href="/customers">Customers</a> page.</div>{% endif %}
+  {% else %}<div class="empty">No domains yet. <a href="/customers/{{ customer.id }}/dns">Add domains</a>.</div>{% endif %}
 </div>
-<div class="card"><h2>Top sending sources</h2>{{ sources_table(sources) }}</div>
+{% if s.dmarc_enabled %}<div class="card"><h2>Top sending sources</h2>{{ sources_table(sources) }}</div>{% endif %}
+<div class="grid2">
+  <form class="card stack" method="post" action="/customers/{{ customer.id }}/edit">
+    <h2>Customer details</h2>
+    <label>Name<input type="text" name="name" value="{{ customer.name }}" required maxlength="200"></label>
+    <label>Contact name<input type="text" name="contact_name" value="{{ customer.contact_name or '' }}" maxlength="200"></label>
+    <label>Contact email<input type="email" name="contact_email" value="{{ customer.contact_email or '' }}" maxlength="300"></label>
+    <label>Notes<textarea name="notes">{{ customer.notes or '' }}</textarea></label>
+    <button class="primary">Save</button>
+  </form>
+  <div class="card">
+    <h2>Delete customer</h2>
+    <p class="muted" style="margin-top:0">Domains and their report history are kept and become unassigned.</p>
+    <form method="post" action="/customers/{{ customer.id }}/delete" onsubmit="return confirm('Delete {{ customer.name|e }}? Domains and reports are kept.')"><button style="color:var(--bad-ink)">Delete {{ customer.name }}</button></form>
+  </div>
+</div>
 {% endblock %}

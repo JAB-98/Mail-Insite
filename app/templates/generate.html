@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Generate DMARC record · DMARC Monitor{% endblock %}
+{% block title %}Generate DMARC record · {{ s.app_name }}{% endblock %}
 {% macro sel(name, options, current, blank=None) -%}
 <select name="{{ name }}" id="f-{{ name }}">
   {% if blank %}<option value="">{{ blank }}</option>{% endif %}
@@ -9,7 +9,7 @@
 {% from "_macros.html" import tool_tabs %}
 {% set POL = [('none', 'none: monitor only'), ('quarantine', 'quarantine: send to spam'), ('reject', 'reject: block')] %}
 {% block content %}
-{{ tool_tabs('generate', 'dmarc', v.domain) }}
+{{ tool_tabs('generate', 'dmarc', v.domain, s) }}
 <div class="head"><div><h1>Generate a DMARC record</h1><div class="sub">Fill in the options and copy the DNS record. Defaults are left out to keep the record short.</div></div></div>
 <div class="grid2">
   <form class="card gen" method="get" action="/tools/generate" id="gen">
@@ -92,11 +92,6 @@
   form.addEventListener("input", update);
   form.addEventListener("change", update);
   form.addEventListener("submit", (e) => e.preventDefault());
-  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", () => {
-    navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => {
-      const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
-    });
-  }));
   update();
 })();
 </script>

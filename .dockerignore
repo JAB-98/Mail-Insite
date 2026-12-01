@@ -1,6 +1,9 @@
 .git
+.github
 .env
 *.db
 __pycache__
 .pytest_cache
 tests
+docs
+data

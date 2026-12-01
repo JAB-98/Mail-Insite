@@ -1,22 +1,26 @@
 {% extends "base.html" %}
 {% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table %}
-{% block title %}{{ domain.name }} · DMARC Monitor{% endblock %}
+{% block title %}{{ domain.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head">
   <div>
     <div class="sub"><a href="/?range={{ range }}">All domains</a>{% if domain.customer %} · <a href="/customers/{{ domain.customer.id }}?range={{ range }}">{{ domain.customer.name }}</a>{% endif %}</div>
     <h1>{{ domain.name }}</h1>
     {% if latest %}<div class="sub">Published policy: {{ policy_pill(latest.p) }}
-      {% if latest.sp %} sp={{ latest.sp }}{% endif %} · adkim={{ latest.adkim or 'r' }} · aspf={{ latest.aspf or 'r' }}{% if latest.pct is not none %} · pct={{ latest.pct }}{% endif %} · <a href="/tools/check?domain={{ domain.name }}">Check live DNS record</a></div>{% else %}<div class="sub"><a href="/tools/check?domain={{ domain.name }}">Check live DNS record</a></div>{% endif %}
+      {% if latest.sp %} sp={{ latest.sp }}{% endif %} · adkim={{ latest.adkim or 'r' }} · aspf={{ latest.aspf or 'r' }}{% if latest.pct is not none %} · pct={{ latest.pct }}{% endif %}</div>{% endif %}
+    <div class="sub">{% if s.dmarc_enabled %}<a href="/tools/check?domain={{ domain.name }}">Check DMARC record</a>{% endif %}{% if s.dmarc_enabled and s.tlsrpt_enabled %} · {% endif %}{% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/check?domain={{ domain.name }}">Check TLS-RPT record</a>{% endif %}</div>
   </div>
   {{ range_picker(range) }}
 </div>
+{% if s.dmarc_enabled %}
 {{ tiles(totals) }}
 {{ volume(chart) }}
 <div class="card">
   <h2>Sending sources</h2>
   {{ sources_table(sources) }}
 </div>
+{% endif %}
+{% if s.tlsrpt_enabled %}
 <h2 class="section" id="tls">SMTP TLS (TLS-RPT)</h2>
 {% if tls_total.sessions or tls_total.reports %}
 <div class="tiles">
@@ -50,9 +54,11 @@
 {% else %}
 <div class="card"><div class="empty">No TLS reports for this domain in this period. Publish a TLS-RPT record pointing at the TLS-RPT mailbox: <a href="/tools/tlsrpt/check?domain={{ domain.name }}">check</a> or <a href="/tools/tlsrpt/generate?domain={{ domain.name }}">generate</a> one.</div></div>
 {% endif %}
+{% endif %}
 
-<h2 class="section">DMARC reports</h2>
+<h2 class="section">{{ 'DMARC reports' if s.dmarc_enabled else 'Customer' }}</h2>
 <div class="grid2">
+  {% if s.dmarc_enabled %}
   <div class="card">
     <h2>Recent reports</h2>
     {% if reports %}
@@ -66,7 +72,9 @@
     </table></div>
     {% else %}<div class="empty">No reports in this period.</div>{% endif %}
   </div>
+  {% endif %}
   <div>
+    {% if s.dmarc_enabled %}
     <div class="card">
       <h2>Reporters</h2>
       {% if reporters %}
@@ -75,6 +83,7 @@
       </tbody></table>
       {% else %}<div class="empty">None</div>{% endif %}
     </div>
+    {% endif %}
     <div class="card">
       <h2>Customer</h2>
       <form class="inline" method="post" action="/domains/{{ domain.name }}/customer">
@@ -85,7 +94,7 @@
         </select>
         <button>Save</button>
       </form>
-      {% if not customers %}<p class="muted" style="margin-bottom:0">Create customers on the <a href="/customers">Customers</a> page.</p>{% endif %}
+      {% if not customers %}<p class="muted" style="margin-bottom:0">Create customers on the <a href="/customers">Customers</a> page.</p>{% elif domain.customer %}<p style="margin-bottom:0"><a href="/customers/{{ domain.customer.id }}/dns">DNS setup for this customer</a></p>{% endif %}
     </div>
   </div>
 </div>
