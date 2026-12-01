@@ -27,6 +27,8 @@
 #                         as root automatically, and SSH password login stays off]
 #   --yes                 no menu: use the defaults and the options given
 set -euo pipefail
+# The host's locale (often en_US.UTF-8) may not exist in a fresh container; C.UTF-8 always does.
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE='' APT_LISTCHANGES_FRONTEND=none
 
 RAW="${MAIL_INSITE_RAW:-https://raw.githubusercontent.com/JAB-98/Mail-Insite}"
 CTID="" HOSTNAME_="mail-insite" STORAGE="local-lvm" TSTORAGE="local" DISK=8 CORES=2 MEMORY=2048
@@ -191,6 +193,10 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 pct exec "$CTID" -- bash -c "getent hosts github.com >/dev/null" || die "Container $CTID has no working DNS/network. Check --ip/--gw."
+
+say "Setting the container locale"
+pct exec "$CTID" -- bash -c "if [ -f /etc/locale.gen ]; then sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; locale-gen >/dev/null 2>&1 || true; fi
+  update-locale LANG=en_US.UTF-8 >/dev/null 2>&1 || true" || true
 
 if [ -z "$PASSWORD" ]; then
   say "Setting up automatic root login on the console"

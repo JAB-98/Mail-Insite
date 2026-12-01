@@ -22,6 +22,8 @@
 #   mail-insite-web.service     dashboard on :8080 (+ :80 for Let's Encrypt)
 #   mail-insite-smtp.service    SMTP on :25 (STARTTLS) and :465 (TLS)
 set -euo pipefail
+# The host's locale (often en_US.UTF-8) may not exist in a fresh container; C.UTF-8 always does.
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE='' APT_LISTCHANGES_FRONTEND=none
 
 REPO="${MAIL_INSITE_REPO:-https://github.com/JAB-98/Mail-Insite.git}"
 VERSION="main"
