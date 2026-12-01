@@ -88,9 +88,11 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/
 ```
 
 A setup menu opens. **Default settings** creates an unprivileged Debian 12
-container straight away (2 cores, 2 GB RAM, 8 GB disk, DHCP on `vmbr0`).
+container straight away (2 cores, 2 GB RAM, 8 GB disk, DHCP on `vmbr0`, the
+host's time zone and English locale).
 **Advanced settings** asks for the container ID, host name, root password,
 storage, disk, CPU, RAM, bridge, static IP and gateway, VLAN, Debian 12 or 13,
+time zone, English locale (US, UK, Australia, New Zealand and others),
 native or Docker install, and an optional Cloudflare Tunnel token, then shows a
 summary to confirm.
 

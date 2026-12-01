@@ -9,6 +9,8 @@ import secrets
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
+from . import config
+
 log = logging.getLogger("dmarc.auth")
 
 COOKIE = "dm_session"
@@ -53,6 +55,7 @@ def read_session(secret: str, token: str | None) -> int | None:
 # One-time setup code: printed to the web container's log on first start so only
 # someone with access to the server can complete the setup wizard.
 _setup_code: str | None = None
+SETUP_CODE_FILE = config.DATA_DIR / "setup-code"
 
 
 def setup_code() -> str:
@@ -62,7 +65,20 @@ def setup_code() -> str:
         banner = "=" * 60
         log.warning("\n%s\n  First-run setup code: %s\n  Open the web interface and enter it to start setup.\n%s",
                     banner, _setup_code, banner)
+        try:  # for installers to show; removed when setup completes
+            SETUP_CODE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            SETUP_CODE_FILE.write_text(_setup_code + "\n")
+            SETUP_CODE_FILE.chmod(0o600)
+        except OSError:
+            pass
     return _setup_code
+
+
+def clear_setup_code_file() -> None:
+    try:
+        SETUP_CODE_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def check_setup_code(value: str) -> bool:

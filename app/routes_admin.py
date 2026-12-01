@@ -390,6 +390,7 @@ async def setup_step(step: str, request: Request, db: Session = Depends(get_db))
                 values["public_url"] = url
     elif step == "dns":
         app_settings.save(db, setup_complete=True)
+        auth.clear_setup_code_file()
         return RedirectResponse("/?welcome=1", status_code=303)
     else:
         raise HTTPException(404)

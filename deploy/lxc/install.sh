@@ -174,7 +174,7 @@ DO \$\$ BEGIN
 END \$\$;
 SQL
   su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='mail_insite'\"" | grep -q 1 \
-    || su - postgres -c "createdb -O mail_insite mail_insite"
+    || su - postgres -c "createdb -O mail_insite -E UTF8 -T template0 --locale=C.UTF-8 mail_insite"
 
   umask 027
   cat > "$ENV_FILE" <<ENV
@@ -197,6 +197,21 @@ DNS_RESOLVERS=
 ENV
   chgrp "$SVC_USER" "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
+fi
+
+# 1.2.0 and earlier could create the database as SQL_ASCII when the container had no
+# working locale. Recreate it as UTF-8 while it is still empty.
+ENC=$(su - postgres -c "psql -tAc \"SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='mail_insite'\"" 2>/dev/null || true)
+if [ "$ENC" = SQL_ASCII ]; then
+  TABLES=$(su - postgres -c "psql -d mail_insite -tAc \"SELECT count(*) FROM pg_tables WHERE schemaname='public'\"" 2>/dev/null || echo 1)
+  USERS=$(su - postgres -c "psql -d mail_insite -tAc 'SELECT count(*) FROM users'" 2>/dev/null || echo 0)
+  if [ "$TABLES" = 0 ] || [ "$USERS" = 0 ]; then
+    say "Recreating the empty database with UTF-8 encoding"
+    systemctl stop mail-insite-web mail-insite-smtp >/dev/null 2>&1 || true
+    su - postgres -c "dropdb mail_insite && createdb -O mail_insite -E UTF8 -T template0 --locale=C.UTF-8 mail_insite"
+  else
+    warn "The database uses SQL_ASCII encoding. It works, but non-English text is stored as raw bytes."
+  fi
 fi
 
 # Build info shown in the footer and About page
@@ -256,15 +271,14 @@ fi
 # (setup wizard or Settings). --cloudflare-token also runs it as its own service.
 if ! command -v cloudflared >/dev/null 2>&1; then
   say "Installing cloudflared"
-  install -d -m 0755 /usr/share/keyrings
-  if curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg; then
-    echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
-      > /etc/apt/sources.list.d/cloudflared.list
-    apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null \
-      || warn "Couldn't install cloudflared. The tunnel option in the web UI won't work until it is installed."
+  CF_DEB=$(mktemp --suffix=.deb)
+  if curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(dpkg --print-architecture).deb" -o "$CF_DEB" \
+     && apt-get install -y -qq "$CF_DEB" >/dev/null 2>&1; then
+    :
   else
-    warn "Couldn't reach pkg.cloudflare.com. The tunnel option in the web UI won't work until cloudflared is installed."
+    warn "Couldn't install cloudflared from GitHub. The tunnel option in the web UI won't work until it is installed."
   fi
+  rm -f "$CF_DEB"
 fi
 if [ -n "$CF_TOKEN" ]; then
   say "Installing the Cloudflare Tunnel service"
@@ -276,16 +290,22 @@ fi
 # ------------------------------------------------------------------ done
 [ "$NO_SYSTEMD" -eq 1 ] && { say "Installed (no systemd). Start: cd $APP_DIR/src && set -a && . $ENV_FILE && $APP_DIR/venv/bin/python -m app.serve"; exit 0; }
 
-for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:8080/healthz" >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 90); do curl -fs "http://127.0.0.1:8080/healthz" >/dev/null 2>&1 && break; sleep 1; done
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo
 if [ "$UPDATE" -eq 1 ]; then
   say "Updated to $APP_VERSION ($(echo "$COMMIT" | cut -c1-7))."
 else
-  CODE=$(journalctl -u mail-insite-web --no-pager -o cat 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3 || true)
+  CODE=""
+  for _ in $(seq 1 30); do
+    CODE=$(cat "$DATA_DIR/setup-code" 2>/dev/null || true)
+    [ -n "$CODE" ] || CODE=$(journalctl -u mail-insite-web --no-pager -o cat 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3 || true)
+    [ -n "$CODE" ] && break
+    sleep 1
+  done
   say "Mail Insite $APP_VERSION is running."
   echo "    Open:        http://${IP:-<this host>}:8080"
   [ -n "$CODE" ] && echo "    Setup code:  $CODE"
-  echo "    Setup code later:  journalctl -u mail-insite-web | grep 'setup code'"
+  echo "    Setup code later:  cat $DATA_DIR/setup-code"
   echo "    Update later:      bash $APP_DIR/src/deploy/lxc/install.sh --update"
 fi

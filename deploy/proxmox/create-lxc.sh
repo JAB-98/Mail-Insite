@@ -20,6 +20,9 @@
 #   --bridge NAME         [vmbr0]  --vlan TAG []
 #   --ip CIDR|dhcp        [dhcp]   --gw IP []        --ip6 CIDR|auto|dhcp []
 #   --os debian-12|debian-13      [debian-12]
+#   --timezone ZONE       for example Pacific/Auckland [the Proxmox host's time zone]
+#   --locale LOCALE       English only: en_US, en_GB, en_AU, en_NZ, en_CA, en_IE, en_ZA, en_IN
+#                         or en_SG, with .UTF-8 [the host's, if English, else en_US.UTF-8]
 #   --version REF         git branch or tag to install [main]
 #   --docker              install Docker and run the published image instead of the native install
 #   --cloudflare-token T  also install Cloudflare Tunnel inside the container
@@ -34,6 +37,10 @@ RAW="${MAIL_INSITE_RAW:-https://raw.githubusercontent.com/JAB-98/Mail-Insite}"
 CTID="" HOSTNAME_="mail-insite" STORAGE="local-lvm" TSTORAGE="local" DISK=8 CORES=2 MEMORY=2048
 BRIDGE="vmbr0" VLAN="" IP="dhcp" GW="" IP6="" OS="debian-12" VERSION="main" DOCKER=0 CF_TOKEN="" PASSWORD=""
 YES=0 STORAGE_SET=0
+HOST_TZ=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || true)
+TZONE="${HOST_TZ:-Etc/UTC}"
+case "${LANG:-}" in en_[A-Z][A-Z].UTF-8|en_[A-Z][A-Z].utf8) LOCALE="${LANG%%.*}.UTF-8" ;; *) LOCALE="en_US.UTF-8" ;; esac
+ENGLISH_LOCALES="en_US en_GB en_AU en_NZ en_CA en_IE en_ZA en_IN en_SG"
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
@@ -56,6 +63,8 @@ while [ $# -gt 0 ]; do
     --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
     --password) PASSWORD="$2"; shift 2 ;;
     -y|--yes) YES=1; shift ;;
+    --timezone) TZONE="$2"; shift 2 ;;
+    --locale) LOCALE="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage 1 ;;
   esac
@@ -127,6 +136,19 @@ advanced() {
   OS=$(wt --title "Operating system" --radiolist "Container operating system (space to select)" 12 70 2 \
     debian-12 "Debian 12 (bookworm)" "$([ "$OS" = debian-12 ] && echo ON || echo OFF)" \
     debian-13 "Debian 13 (trixie)" "$([ "$OS" = debian-13 ] && echo ON || echo OFF)") || cancelled
+  while :; do
+    TZONE=$(ask "Time zone" "Time zone, for example Pacific/Auckland, Australia/Sydney, Europe/London or Etc/UTC" "$TZONE")
+    [ -f "/usr/share/zoneinfo/$TZONE" ] && break
+    msg "Time zone" "Unknown time zone \"$TZONE\". Use a name like Pacific/Auckland."
+  done
+  local litems=() l names
+  declare -A names=([en_US]="English (United States)" [en_GB]="English (United Kingdom)" [en_AU]="English (Australia)"
+    [en_NZ]="English (New Zealand)" [en_CA]="English (Canada)" [en_IE]="English (Ireland)" [en_ZA]="English (South Africa)"
+    [en_IN]="English (India)" [en_SG]="English (Singapore)")
+  for l in $ENGLISH_LOCALES; do
+    litems+=("$l.UTF-8" "${names[$l]}" "$([ "$LOCALE" = "$l.UTF-8" ] && echo ON || echo OFF)")
+  done
+  LOCALE=$(wt --title "Language and region" --radiolist "Locale for dates, numbers and the console (space to select)" 18 70 9 "${litems[@]}") || cancelled
   local how
   how=$(wt --title "Install type" --radiolist "How to run Mail Insite in the container (space to select)" 12 74 2 \
     native "Native: PostgreSQL and systemd services (recommended)" "$([ "$DOCKER" -eq 0 ] && echo ON || echo OFF)" \
@@ -136,10 +158,10 @@ advanced() {
 }
 
 summary() {
-  printf 'Container ID:   %s\nHost name:      %s\nRoot password:  %s\nDisk:           %s GB on %s\nCPU / RAM:      %s cores, %s MB\nNetwork:        %s, IPv4 %s%s%s\nOS:             %s\nInstall type:   %s\nTunnel:         %s\nCode version:   %s' \
+  printf 'Container ID:   %s\nHost name:      %s\nRoot password:  %s\nDisk:           %s GB on %s\nCPU / RAM:      %s cores, %s MB\nNetwork:        %s, IPv4 %s%s%s\nOS:             %s\nTime zone:      %s\nLocale:         %s\nInstall type:   %s\nTunnel:         %s\nCode version:   %s' \
     "$CTID" "$HOSTNAME_" "$([ -n "$PASSWORD" ] && echo set || echo "none (automatic console login)")" \
     "$DISK" "$STORAGE" "$CORES" "$MEMORY" "$BRIDGE" "$IP" "${GW:+, gateway $GW}" "${VLAN:+, VLAN $VLAN}" \
-    "$OS" "$([ "$DOCKER" -eq 1 ] && echo Docker || echo Native)" "$([ -n "$CF_TOKEN" ] && echo "token set" || echo "not set")" "$VERSION"
+    "$OS" "$TZONE" "$LOCALE" "$([ "$DOCKER" -eq 1 ] && echo Docker || echo Native)" "$([ -n "$CF_TOKEN" ] && echo "token set" || echo "not set")" "$VERSION"
 }
 
 if [ "$YES" -eq 0 ] && command -v whiptail >/dev/null 2>&1 && { : </dev/tty; } 2>/dev/null && [ -t 2 ]; then
@@ -161,6 +183,11 @@ fi
 
 pct status "$CTID" >/dev/null 2>&1 && die "Container $CTID already exists."
 case "$OS" in debian-12|debian-13) ;; *) die "--os must be debian-12 or debian-13" ;; esac
+case " $ENGLISH_LOCALES " in *" ${LOCALE%.UTF-8} "*) ;; *) die "--locale must be one of: $ENGLISH_LOCALES (with .UTF-8)" ;; esac
+[ -f "/usr/share/zoneinfo/$TZONE" ] || die "Unknown time zone: $TZONE"
+
+# Run a command in the container with a locale that always exists there.
+cx() { pct exec "$CTID" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE= DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none "$@"; }
 
 say "Finding the latest $OS template"
 pveam update >/dev/null
@@ -189,18 +216,14 @@ pct start "$CTID"
 
 say "Waiting for the network"
 for _ in $(seq 1 60); do
-  pct exec "$CTID" -- bash -c "getent hosts github.com >/dev/null 2>&1" && break
+  cx bash -c "getent hosts github.com >/dev/null 2>&1" && break
   sleep 2
 done
-pct exec "$CTID" -- bash -c "getent hosts github.com >/dev/null" || die "Container $CTID has no working DNS/network. Check --ip/--gw."
-
-say "Setting the container locale"
-pct exec "$CTID" -- bash -c "if [ -f /etc/locale.gen ]; then sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; locale-gen >/dev/null 2>&1 || true; fi
-  update-locale LANG=en_US.UTF-8 >/dev/null 2>&1 || true" || true
+cx bash -c "getent hosts github.com >/dev/null" || die "Container $CTID has no working DNS/network. Check --ip/--gw."
 
 if [ -z "$PASSWORD" ]; then
   say "Setting up automatic root login on the console"
-  pct exec "$CTID" -- bash -c 'set -e
+  cx bash -c 'set -e
     mkdir -p /etc/systemd/system/container-getty@1.service.d
     cat > /etc/systemd/system/container-getty@1.service.d/override.conf <<EOF
 [Service]
@@ -212,11 +235,21 @@ EOF
     systemctl restart container-getty@1.service || true'
 fi
 
-pct exec "$CTID" -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null"
+say "Setting time zone ($TZONE) and locale ($LOCALE)"
+cx bash -c "set -e
+  apt-get update -qq
+  apt-get install -y -qq curl ca-certificates locales tzdata >/dev/null
+  ln -sf /usr/share/zoneinfo/$TZONE /etc/localtime
+  echo $TZONE > /etc/timezone
+  sed -i 's/^# *\(${LOCALE} UTF-8\)/\1/' /etc/locale.gen
+  grep -q '^${LOCALE} UTF-8' /etc/locale.gen || echo '${LOCALE} UTF-8' >> /etc/locale.gen
+  locale-gen >/dev/null
+  update-locale LANG=${LOCALE} LANGUAGE= LC_ALL=
+  echo 'LANG=${LOCALE}' > /etc/default/locale"
 
 if [ "$DOCKER" -eq 1 ]; then
   say "Installing Docker and the published image"
-  pct exec "$CTID" -- bash -c "set -e
+  cx bash -c "set -e
     curl -fsSL https://get.docker.com | sh >/dev/null
     systemctl disable --now postfix >/dev/null 2>&1 || true
     mkdir -p /opt/mail-insite && cd /opt/mail-insite
@@ -225,16 +258,20 @@ if [ "$DOCKER" -eq 1 ]; then
     sed -i \"s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=\$(openssl rand -hex 24)/\" .env
     ${CF_TOKEN:+sed -i \"s/^TUNNEL_TOKEN=.*/TUNNEL_TOKEN=$CF_TOKEN/\" .env}
     docker compose ${CF_TOKEN:+--profile cloudflare} up -d"
-  sleep 10
-  CODE=$(pct exec "$CTID" -- bash -c "cd /opt/mail-insite && docker compose logs web 2>/dev/null | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3" || true)
+  CODE=""
+  for _ in $(seq 1 60); do
+    CODE=$(cx bash -c "cd /opt/mail-insite && docker compose exec -T web cat /data/setup-code 2>/dev/null" || true)
+    [ -n "$CODE" ] && break
+    sleep 2
+  done
 else
   say "Installing Mail Insite"
-  pct exec "$CTID" -- bash -c "curl -fsSL $RAW/$VERSION/deploy/lxc/install.sh -o /root/mail-insite-install.sh && \
+  cx bash -c "curl -fsSL $RAW/$VERSION/deploy/lxc/install.sh -o /root/mail-insite-install.sh && \
     bash /root/mail-insite-install.sh --version $VERSION ${CF_TOKEN:+--cloudflare-token $CF_TOKEN}"
-  CODE=$(pct exec "$CTID" -- bash -c "journalctl -u mail-insite-web --no-pager -o cat | grep -o 'setup code: [A-Z0-9-]*' | tail -1 | cut -d' ' -f3" || true)
+  CODE=$(cx cat /var/lib/mail-insite/setup-code 2>/dev/null || true)
 fi
 
-CTIP=$(pct exec "$CTID" -- bash -c "hostname -I | awk '{print \$1}'")
+CTIP=$(cx bash -c "hostname -I | awk '{print \$1}'")
 echo
 say "Mail Insite is running in container $CTID."
 echo "    Dashboard:     http://$CTIP:8080"

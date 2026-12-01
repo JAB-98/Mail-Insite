@@ -15,6 +15,9 @@ if config.DATABASE_URL.startswith("sqlite"):
         from sqlalchemy.pool import StaticPool
 
         _kw["poolclass"] = StaticPool
+elif config.DATABASE_URL.startswith("postgresql"):
+    # A database created without a UTF-8 locale (SQL_ASCII) would otherwise hand back bytes.
+    _kw["connect_args"] = {"client_encoding": "utf8"}
 engine = create_engine(config.DATABASE_URL, **_kw)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 

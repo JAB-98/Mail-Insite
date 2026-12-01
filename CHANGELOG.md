@@ -4,6 +4,11 @@
 
 * Proxmox container script: setup menu with default and advanced settings (ID, host name, password, storage, disk, CPU, RAM, network, VLAN, OS, install type, tunnel token). `--yes` skips it.
 * New containers have no root password by default; the Proxmox console logs in as root automatically.
+* Time zone and English locale for new containers (defaults from the Proxmox host); `--timezone`, `--locale`.
+* Fix: the web app failed to start in a new container ("cannot use a string pattern on a bytes-like object") because PostgreSQL created the database as SQL_ASCII without a locale. The database is now created as UTF-8, the app always talks UTF-8, and `install.sh --update` recreates an empty SQL_ASCII database.
+* Fix: cloudflared is installed from Cloudflare's GitHub release package (the apt repository key had changed).
+* The first-run setup code is also written to `DATA_DIR/setup-code` (removed when setup completes), so the installers can always show it.
+* No more locale warnings during install.
 
 ## 1.2.0 (2026-12-01)
 

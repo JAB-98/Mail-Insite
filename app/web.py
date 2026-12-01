@@ -35,7 +35,9 @@ async def lifespan(app: FastAPI):
 
         migrate_legacy_admin(db)
     if not s.setup_complete:
-        auth.setup_code()  # prints the one-time code to the log
+        auth.setup_code()  # prints the one-time code to the log (and DATA_DIR/setup-code)
+    else:
+        auth.clear_setup_code_file()
     from . import jobs, tunnel
     from .routes_admin import start_cert_maintenance
 
