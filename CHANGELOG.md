@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Proxmox container script: setup menu with default and advanced settings (ID, host name, password, storage, disk, CPU, RAM, network, VLAN, OS, install type, tunnel token). `--yes` skips it.
+* New containers have no root password by default; the Proxmox console logs in as root automatically.
+
 ## 1.2.0 (2026-12-01)
 
 * Sender identification: sending IPs named by reverse DNS, network owner and DKIM signer, grouped into known services with a fix for each failing one. New "Sending services" card on domain and customer pages.

@@ -87,12 +87,25 @@ On the Proxmox host, as root:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/proxmox/create-lxc.sh)"
 ```
 
-This creates an unprivileged Debian 12 container (2 cores, 2 GB RAM, 8 GB disk,
-DHCP on `vmbr0`), installs Mail Insite natively (PostgreSQL, Python, two systemd
-services, no Docker) and prints the address and setup code. Options include
+A setup menu opens. **Default settings** creates an unprivileged Debian 12
+container straight away (2 cores, 2 GB RAM, 8 GB disk, DHCP on `vmbr0`).
+**Advanced settings** asks for the container ID, host name, root password,
+storage, disk, CPU, RAM, bridge, static IP and gateway, VLAN, Debian 12 or 13,
+native or Docker install, and an optional Cloudflare Tunnel token, then shows a
+summary to confirm.
+
+The script installs Mail Insite natively (PostgreSQL, Python, two systemd
+services, no Docker) and prints the address and setup code.
+
+By default the container has **no root password**: the Proxmox console logs in
+as root automatically, and SSH password login stays off. Set a password in
+Advanced settings, or later with `pct exec <id> -- passwd`.
+
+For scripted installs, skip the menu with `--yes` and pass options such as
 `--id`, `--ip 192.0.2.20/24 --gw 192.0.2.1`, `--storage`, `--bridge`, `--vlan`,
-`--os debian-13`, `--cloudflare-token` and `--docker` (runs the published image
-with Docker inside the container instead). See the top of the script for all of them.
+`--os debian-13`, `--password`, `--cloudflare-token` and `--docker` (runs the
+published image with Docker inside the container instead). See the top of the
+script for all of them.
 
 Already have a Debian or Ubuntu container or VM? Run the installer in it:
 

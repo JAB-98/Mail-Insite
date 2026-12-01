@@ -11,7 +11,8 @@
 #
 # On a Proxmox VE host this creates an LXC container (deploy/proxmox/create-lxc.sh)
 # and installs inside it. Container options such as --id, --ip, --gw, --storage,
-# --bridge, --vlan, --cores, --memory, --disk, --os and --docker are passed through.
+# --bridge, --vlan, --cores, --memory, --disk, --os, --password, --docker and --yes are
+# passed through. In a terminal it shows the setup menu (default or advanced settings).
 #   curl -fsSL .../install.sh | bash -s -- --ip 192.0.2.20/24 --gw 192.0.2.1
 #
 # Layout
@@ -39,7 +40,7 @@ ENV_FILE=$ETC_DIR/mail-insite.env
 DATA_DIR=/var/lib/mail-insite
 SVC_USER=mail-insite
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,7 +55,7 @@ while [ $# -gt 0 ]; do
     --allow-proxmox-host) ALLOW_PVE_HOST=1; shift ;;
     --id|--hostname|--storage|--template-storage|--disk|--cores|--memory|--bridge|--vlan|--ip|--gw|--ip6|--os|--password)
       PVE_ARGS+=("$1" "$2"); shift 2 ;;
-    --docker) PVE_ARGS+=("$1"); shift ;;
+    --docker|--yes|-y) PVE_ARGS+=("$1"); shift ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage 1 ;;
   esac
