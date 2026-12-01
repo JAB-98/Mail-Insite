@@ -6,6 +6,13 @@
 #   bash install.sh --version v1.1.0     install a release tag
 #   bash install.sh --update             update an existing install and restart
 #   bash install.sh --cloudflare-token T also install Cloudflare Tunnel (cloudflared)
+#   bash install.sh --uninstall          remove services, code, database and settings
+#                                        (add --purge to also delete /var/lib/mail-insite)
+#
+# On a Proxmox VE host this creates an LXC container (deploy/proxmox/create-lxc.sh)
+# and installs inside it. Container options such as --id, --ip, --gw, --storage,
+# --bridge, --vlan, --cores, --memory, --disk, --os and --docker are passed through.
+#   curl -fsSL .../install.sh | bash -s -- --ip 192.0.2.20/24 --gw 192.0.2.1
 #
 # Layout
 #   /opt/mail-insite            code and virtualenv
@@ -21,6 +28,10 @@ UPDATE=0
 CF_TOKEN=""
 KEEP_MTA=0
 NO_SYSTEMD=0   # for testing in plain containers
+UNINSTALL=0
+PURGE=0
+ALLOW_PVE_HOST=0
+PVE_ARGS=()    # passed through to create-lxc.sh on a Proxmox host
 
 APP_DIR=/opt/mail-insite
 ETC_DIR=/etc/mail-insite
@@ -28,7 +39,7 @@ ENV_FILE=$ETC_DIR/mail-insite.env
 DATA_DIR=/var/lib/mail-insite
 SVC_USER=mail-insite
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,6 +49,12 @@ while [ $# -gt 0 ]; do
     --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
     --keep-mta) KEEP_MTA=1; shift ;;
     --no-systemd) NO_SYSTEMD=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --purge) PURGE=1; shift ;;
+    --allow-proxmox-host) ALLOW_PVE_HOST=1; shift ;;
+    --id|--hostname|--storage|--template-storage|--disk|--cores|--memory|--bridge|--vlan|--ip|--gw|--ip6|--os|--password)
+      PVE_ARGS+=("$1" "$2"); shift 2 ;;
+    --docker) PVE_ARGS+=("$1"); shift ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage 1 ;;
   esac
@@ -50,6 +67,41 @@ die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "Run as root."
 command -v apt-get >/dev/null || die "This installer supports Debian and Ubuntu."
 export DEBIAN_FRONTEND=noninteractive
+
+# ------------------------------------------------------------------ uninstall
+if [ "$UNINSTALL" -eq 1 ]; then
+  say "Removing Mail Insite"
+  systemctl disable --now mail-insite-web mail-insite-smtp >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mail-insite-web.service /etc/systemd/system/mail-insite-smtp.service
+  systemctl daemon-reload 2>/dev/null || true
+  if command -v psql >/dev/null && su - postgres -c "true" 2>/dev/null; then
+    su - postgres -c "dropdb --if-exists mail_insite" 2>/dev/null || true
+    su - postgres -c "psql -qc 'DROP ROLE IF EXISTS mail_insite'" 2>/dev/null || true
+  fi
+  rm -rf "$APP_DIR" "$ETC_DIR"
+  [ "$PURGE" -eq 1 ] && rm -rf "$DATA_DIR"
+  id "$SVC_USER" >/dev/null 2>&1 && userdel "$SVC_USER" 2>/dev/null || true
+  if [ "$PURGE" -eq 1 ]; then say "Removed."; else say "Removed. Certificates are kept in $DATA_DIR (add --purge to delete them)."; fi
+  echo "    PostgreSQL itself is still installed; remove it with: apt-get purge postgresql postgresql-*"
+  echo "    If this installer stopped Postfix, turn it back on with: systemctl enable --now postfix"
+  exit 0
+fi
+
+# ------------------------------------------------------------------ Proxmox host: build a container instead
+if [ "$ALLOW_PVE_HOST" -eq 0 ] && { [ -d /etc/pve ] || command -v pveversion >/dev/null 2>&1; }; then
+  say "This is a Proxmox VE host: creating a Mail Insite container instead of installing on the host."
+  RAW_BASE="${MAIL_INSITE_RAW:-https://raw.githubusercontent.com/JAB-98/Mail-Insite}"
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+  if [ -n "$HERE" ] && [ -f "$HERE/../proxmox/create-lxc.sh" ]; then
+    CREATE="$HERE/../proxmox/create-lxc.sh"
+  else
+    CREATE=$(mktemp)
+    curl -fsSL "$RAW_BASE/$VERSION/deploy/proxmox/create-lxc.sh" -o "$CREATE"
+  fi
+  ARGS=(--version "$VERSION")
+  [ -n "$CF_TOKEN" ] && ARGS+=(--cloudflare-token "$CF_TOKEN")
+  exec bash "$CREATE" "${ARGS[@]}" "${PVE_ARGS[@]}"
+fi
 
 # ------------------------------------------------------------------ packages
 say "Installing packages"
