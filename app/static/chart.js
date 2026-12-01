@@ -6,9 +6,14 @@
   const fmt = (n) => Number(n).toLocaleString();
   document.querySelectorAll(".chart .hit").forEach((el) => {
     el.addEventListener("mousemove", (e) => {
+      const svg = el.ownerSVGElement.dataset;
       const p = +el.dataset.pass, f = +el.dataset.fail, t = p + f;
       const pct = t ? ((100 * p) / t).toFixed(1) + "%" : "–";
-      tip.innerHTML = `<b>${el.dataset.day}</b>${fmt(t)} messages<br>Pass ${fmt(p)} · Fail ${fmt(f)}<br>DMARC pass rate ${pct}`;
+      const b = document.createElement("b");
+      b.textContent = el.dataset.day;
+      tip.replaceChildren(b, `${fmt(t)} ${svg.unit}`, document.createElement("br"),
+        `${svg.plabel} ${fmt(p)} · ${svg.flabel} ${fmt(f)}`, document.createElement("br"),
+        `${svg.plabel} rate ${pct}`);
       tip.style.display = "block";
       const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
       tip.style.left = x + "px";

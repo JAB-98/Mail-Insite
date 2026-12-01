@@ -21,10 +21,8 @@ log = logging.getLogger("dmarc.smtp")
 
 class DmarcHandler:
     async def handle_RCPT(self, server: SMTP, session: Session, envelope: Envelope, address: str, rcpt_options):
-        if config.SMTP_ACCEPT_DOMAINS:
-            domain = address.rsplit("@", 1)[-1].lower().rstrip(">")
-            if domain not in config.SMTP_ACCEPT_DOMAINS:
-                return "550 5.7.1 Relaying denied"
+        if config.mailbox_for(address) is None:
+            return "550 5.1.1 No such mailbox"
         envelope.rcpt_tos.append(address)
         return "250 OK"
 
@@ -45,8 +43,10 @@ class DmarcHandler:
 
 
 def _ingest_blocking(raw: bytes, mail_from, rcpt_tos, peer) -> None:
+    boxes = {config.mailbox_for(r) for r in rcpt_tos} - {None}
+    mailbox = boxes.pop() if len(boxes) == 1 else None  # both = decide by content
     with SessionLocal() as db:
-        ingest_email(db, raw, mail_from=mail_from, rcpt_to=rcpt_tos, peer=peer)
+        ingest_email(db, raw, mail_from=mail_from, rcpt_to=rcpt_tos, peer=peer, mailbox=mailbox)
 
 
 def main() -> None:
@@ -60,12 +60,11 @@ def main() -> None:
         decode_data=False,
     )
     controller.start()
-    log.info(
-        "SMTP receiver listening on %s:%s (accepting: %s)",
-        config.SMTP_HOST,
-        config.SMTP_PORT,
-        ", ".join(config.SMTP_ACCEPT_DOMAINS) or "any recipient",
-    )
+    if config.DMARC_ADDRESS or config.TLSRPT_ADDRESS:
+        boxes = f"DMARC <{config.DMARC_ADDRESS or '-'}>, TLS-RPT <{config.TLSRPT_ADDRESS or '-'}>"
+    else:
+        boxes = f"{config.DMARC_LOCAL}@* and {config.TLSRPT_LOCAL}@* (set MAIL_DOMAIN to restrict)"
+    log.info("SMTP receiver listening on %s:%s, mailboxes: %s", config.SMTP_HOST, config.SMTP_PORT, boxes)
     stop = asyncio.Event()
     loop = asyncio.new_event_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

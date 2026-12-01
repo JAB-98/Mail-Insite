@@ -8,8 +8,14 @@ class Base(DeclarativeBase):
     pass
 
 
-_connect_args = {"check_same_thread": False} if config.DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
+_kw: dict = {"pool_pre_ping": True}
+if config.DATABASE_URL.startswith("sqlite"):
+    _kw["connect_args"] = {"check_same_thread": False}
+    if ":memory:" in config.DATABASE_URL:  # one shared in-memory DB (tests)
+        from sqlalchemy.pool import StaticPool
+
+        _kw["poolclass"] = StaticPool
+engine = create_engine(config.DATABASE_URL, **_kw)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
@@ -23,8 +29,24 @@ def init_db(retries: int = 30) -> None:
     for _ in range(retries):
         try:
             Base.metadata.create_all(engine)
+            _add_missing_columns()
             return
         except Exception as exc:  # pragma: no cover - only hit while the DB boots
             last = exc
             time.sleep(2)
     raise RuntimeError(f"Database not reachable: {last}")
+
+
+# Columns added after the first release. create_all() does not alter existing
+# tables, so add them here (idempotent).
+_NEW_COLUMNS = [("incoming_messages", "mailbox", "VARCHAR(20)")]
+
+
+def _add_missing_columns() -> None:
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, col, ddl in _NEW_COLUMNS:
+            if col not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))

@@ -8,12 +8,13 @@
     <h2>Recent messages</h2>
     {% if messages %}
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Received (UTC)</th><th>From / subject</th><th>Status</th><th class="r">Reports</th><th></th></tr></thead>
+      <thead><tr><th>Received (UTC)</th><th>Mailbox</th><th>From / subject</th><th>Status</th><th class="r">Reports</th><th></th></tr></thead>
       <tbody>
       {% for m in messages %}
       <tr>
         <td class="muted" style="white-space:nowrap">{{ m.received_at.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td>{% if m.source == 'upload' %}<span class="pill">upload</span> {% endif %}{{ m.mail_from or '' }}<div class="muted">{{ m.subject or '' }}</div>
+        <td>{% if m.mailbox == 'tlsrpt' %}<span class="pill">TLS-RPT</span>{% elif m.mailbox == 'dmarc' %}<span class="pill">DMARC</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td>{% if m.source == 'upload' %}<span class="pill">upload</span> {% endif %}{{ m.mail_from or '' }}<div class="muted subj" title="{{ m.subject or '' }}">{{ m.subject or '' }}</div>
           {% if m.error %}<details><summary>{{ 'Errors' if m.status == 'error' else 'Warnings' }}</summary><pre class="err">{{ m.error }}</pre></details>{% endif %}</td>
         <td>{% set cls = {'ok':'good','duplicate':'','no_report':'warn','error':'bad'}[m.status] if m.status in ['ok','duplicate','no_report','error'] else '' %}<span class="pill {{ cls }}">{{ m.status.replace('_', ' ') }}</span></td>
         <td class="r">{{ m.reports_new }} / {{ m.reports_found }}</td>
@@ -28,17 +29,24 @@
   <div>
     <div class="card">
       <h2>Upload reports</h2>
-      <p class="muted" style="margin-top:0">Import <code>.xml</code>, <code>.xml.gz</code>, <code>.zip</code> or whole <code>.eml</code> files, e.g. a backlog from an existing mailbox.</p>
+      <p class="muted" style="margin-top:0">Import DMARC <code>.xml</code>, <code>.xml.gz</code>, <code>.zip</code>, TLS-RPT <code>.json</code>, <code>.json.gz</code>, or whole <code>.eml</code> files, e.g. a backlog from an existing mailbox.</p>
       <form method="post" action="/ingest/upload" enctype="multipart/form-data">
         <input type="file" name="files" multiple required style="max-width:100%"><br><br>
         <button class="primary">Upload</button>
       </form>
     </div>
     <div class="card">
-      <h2>Receiving by email</h2>
-      <p style="margin-top:0">The SMTP receiver listens on port <code>{{ smtp_port }}</code> inside the stack.
-        {% if accept_domains %}It accepts mail for <code>{{ accept_domains|join(', ') }}</code>.{% else %}It accepts mail for any recipient; set <code>SMTP_ACCEPT_DOMAINS</code> to restrict it.{% endif %}</p>
-      <p class="muted" style="margin-bottom:0">Point your DMARC record's <code>rua=mailto:</code> at an address whose domain's MX resolves to this host, or forward reports to it from your mail server.</p>
+      <h2>Mailboxes</h2>
+      {% if dmarc_address or tlsrpt_address %}
+      <table class="kv"><tbody>
+        <tr><th>DMARC</th><td class="mono" style="overflow-wrap:anywhere">{{ dmarc_address or '–' }}</td></tr>
+        <tr><th>TLS-RPT</th><td class="mono" style="overflow-wrap:anywhere">{{ tlsrpt_address or '–' }}</td></tr>
+      </tbody></table>
+      <p class="muted">Mail to any other address is rejected.</p>
+      {% else %}
+      <p style="margin-top:0">Accepting <code>{{ dmarc_local }}@</code> and <code>{{ tlsrpt_local }}@</code> at <em>any</em> domain. Set <code>MAIL_DOMAIN</code> to lock it to your reporting domain.</p>
+      {% endif %}
+      <p class="muted" style="margin-bottom:0">SMTP port <code>{{ smtp_port }}</code>. Point the MX record of the mail domain at this host. Use these addresses in your <a href="/tools/generate">DMARC</a> and <a href="/tools/tlsrpt/generate">TLS-RPT</a> records.</p>
     </div>
   </div>
 </div>

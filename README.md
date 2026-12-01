@@ -1,68 +1,80 @@
 # DMARC Monitor
 
-Receives DMARC aggregate (rua) reports by email and shows pass/fail, DKIM/SPF
-alignment, sending sources and volume over time, per domain and optionally per
-customer.
+Receives DMARC aggregate (rua) reports and SMTP TLS reports (TLS-RPT) by email
+and shows, per domain and optionally per customer: DMARC pass/fail, DKIM/SPF
+alignment, sending sources, TLS success/failures and volume over time. Includes
+DMARC and TLS-RPT record checkers and generators.
 
 ```
-           MX / forward            ┌──────────┐        ┌──────────┐
-reporters ───────────────► :25 ──► │  smtp    │ ─────► │ postgres │ ◄── web :8080 (dashboard + JSON API)
-(Google, Microsoft, …)             └──────────┘        └──────────┘
+                         dmarc@MAIL_DOMAIN   ┌──────────┐        ┌──────────┐
+reporters ── MX/forward ───────────────────► │  smtp    │ ─────► │ postgres │ ◄── web :8080
+(Google, Microsoft, …)   tlsrpt@MAIL_DOMAIN  │  :25     │        └──────────┘    (dashboard, tools, API)
+                                             └──────────┘
 ```
 
-* **smtp**: receive-only SMTP server (Python/aiosmtpd). It never relays. It unpacks
-  `.zip`, `.gz` and plain `.xml` attachments, parses DMARC 1.0 and 2.0 reports
-  and ignores duplicates (same reporter + report ID + domain).
-* **web**: FastAPI app with server-rendered pages, so no JS build step and no CDN.
-* **db**: PostgreSQL 16, data in the `pgdata` volume.
+* **smtp**: receive-only SMTP server (Python/aiosmtpd) with two mailboxes. It
+  never relays and rejects every other address. It unpacks `.zip`, `.gz`,
+  `.xml` and `.json` attachments, parses DMARC 1.0/2.0 XML and RFC 8460 TLS-RPT
+  JSON, and ignores duplicates.
+* **web**: FastAPI app with server-rendered pages: no JS build step, no CDN.
+* **db**: PostgreSQL 16, data in the `pgdata` volume. New columns are added
+  automatically on upgrade.
 
 ## Run
 
 ```bash
-cp .env.example .env        # set POSTGRES_PASSWORD, SMTP_ACCEPT_DOMAINS, optional basic auth
+cp .env.example .env        # set POSTGRES_PASSWORD and MAIL_DOMAIN, optional basic auth
 docker compose up -d --build
 open http://localhost:8080
 ```
 
-Try it with fake data (sends 30 days of reports for three example domains):
+Try it with fake data (30 days of DMARC and TLS reports for three example domains):
 
 ```bash
-python3 scripts/send_sample_reports.py --host localhost --port 25 --days 30
+python3 scripts/send_sample_reports.py --host localhost --port 25 --days 30 \
+    --to dmarc@$MAIL_DOMAIN --tls-to tlsrpt@$MAIL_DOMAIN
 ```
 
 To clear the sample data afterwards: `docker compose down -v` (deletes the database volume).
 
-## Getting real reports in
+## Mailboxes and getting real reports in
 
-1. Pick an address, e.g. `dmarc@reports.yourcompany.com`.
-2. Point the MX record for `reports.yourcompany.com` at this host and open port 25,
-   **or** have your existing mail server forward/BCC that mailbox to this host.
-3. Set `SMTP_ACCEPT_DOMAINS=reports.yourcompany.com` so nothing else is accepted.
-4. Add it to each domain's DMARC record: `rua=mailto:dmarc@reports.yourcompany.com`.
-5. If a monitored domain is different from the reporting domain, the reporting
-   domain must authorise it (RFC 7489 §7.1), e.g. a TXT record
-   `customer.com._report._dmarc.reports.yourcompany.com  "v=DMARC1"`.
+Set `MAIL_DOMAIN`, e.g. `reports.yourcompany.com`. The SMTP server then accepts
+exactly two addresses:
+
+| Mailbox | Address | Used in |
+|---|---|---|
+| DMARC | `dmarc@reports.yourcompany.com` | `rua=` of each domain's `_dmarc` TXT record |
+| TLS-RPT | `tlsrpt@reports.yourcompany.com` | `rua=` of each domain's `_smtp._tls` TXT record |
+
+Rename them with `DMARC_MAILBOX` / `TLSRPT_MAILBOX`, or give full addresses with
+`DMARC_ADDRESS` / `TLSRPT_ADDRESS`. Without `MAIL_DOMAIN`, `dmarc@` and `tlsrpt@`
+at any domain are accepted (fine on a private network only). The **Ingest log**
+page shows the active addresses, and both generators pre-fill them.
+
+1. Point the MX record for `MAIL_DOMAIN` at this host and open port 25, **or**
+   have your existing mail server forward those two addresses to this host.
+2. Publish records with the generators (**Generate records** page), e.g.
+   `_dmarc.customer.com  "v=DMARC1; p=none; rua=mailto:dmarc@reports.yourcompany.com;"` and
+   `_smtp._tls.customer.com  "v=TLSRPTv1; rua=mailto:tlsrpt@reports.yourcompany.com;"`.
+3. For DMARC only: when a monitored domain differs from `MAIL_DOMAIN`'s
+   organisation, the reporting domain must authorise it (RFC 7489 §7.1) with a
+   TXT record `customer.com._report._dmarc.reports.yourcompany.com  "v=DMARC1;"`.
+   The DMARC checker tells you if it is missing. TLS-RPT needs no authorisation.
 
 Older reports sitting in a mailbox can be imported on the **Ingest log** page
-(upload `.eml`, `.zip`, `.gz` or `.xml` files).
+(upload `.eml`, `.zip`, `.gz`, `.xml` or `.json` files).
 
 ## DNS record tools (DMARC and TLS-RPT)
 
-* **Check record** (`/tools/check`): looks up `_dmarc.<domain>` live, validates
-  every tag, flags weak settings (p=none, pct<100, sp=none), duplicate records,
-  missing SPF, policies inherited from a parent domain, and whether external
-  `rua`/`ruf` domains have published the `_report._dmarc` authorisation record.
-  Also at `GET /api/check/<domain>`. Each domain page links to it.
-* **Generate record** (`/tools/generate`): form with a live preview of the TXT
-  record and copy buttons. It explains each option and tells you about any
-  authorisation record you need. "Edit in generator" on the checker pre-fills
-  it with a domain's current record. Set `DMARC_RUA_ADDRESS` so `rua=` defaults
-  to this monitor's address.
-* **TLS-RPT** (same pages, TLS-RPT tab): checks `_smtp._tls.<domain>` (version,
-  required `rua`, valid `mailto:`/`https://` destinations, duplicate records)
-  and whether MTA-STS is published; the generator builds the record with a live
-  preview. Also at `GET /api/check-tlsrpt/<domain>`. Set `TLSRPT_RUA_ADDRESS`
-  to pre-fill the generator.
+* **Check records** (`/tools/check`, TLS-RPT tab `/tools/tlsrpt/check`): live
+  lookup and validation. DMARC: every tag, weak settings (p=none, pct<100,
+  sp=none), duplicate records, missing SPF, inherited policies, and external
+  `rua`/`ruf` authorisation. TLS-RPT: version, required `rua`, valid
+  `mailto:`/`https://` destinations, duplicates, and whether MTA-STS is published.
+* **Generate records** (`/tools/generate`, `/tools/tlsrpt/generate`): forms with
+  a live preview, copy buttons and notes. "Edit in generator" on a checker
+  result pre-fills it with the domain's current record.
 
 The dashboard follows your system's light/dark setting by default; the button
 at the top right switches between Auto, Light and Dark (remembered per browser).
@@ -72,21 +84,22 @@ at the top right switches between Auto, Light and Dark (remembered per browser).
 | Variable | Default | |
 |---|---|---|
 | `POSTGRES_PASSWORD` | `dmarc` | Database password |
-| `SMTP_ACCEPT_DOMAINS` | (any) | Comma-separated recipient domains to accept |
+| `MAIL_DOMAIN` | (any) | Domain of the two mailboxes |
+| `DMARC_MAILBOX` / `TLSRPT_MAILBOX` | `dmarc` / `tlsrpt` | Mailbox local parts |
+| `DMARC_ADDRESS` / `TLSRPT_ADDRESS` | (derived) | Full addresses, overriding the above |
 | `SMTP_PUBLISH_PORT` | `25` | Host port for SMTP |
 | `WEB_PUBLISH_PORT` | `8080` | Host port for the dashboard |
 | `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | (off) | Protect the dashboard |
 | `STORE_RAW_MESSAGES` | `true` | Keep each received email for download/re-processing |
 | `SMTP_MAX_MESSAGE_BYTES` | 25 MB | Largest accepted email |
-| `DMARC_RUA_ADDRESS` | (none) | Default `rua=` address in the generator |
-| `TLSRPT_RUA_ADDRESS` | (none) | Default `rua=` in the TLS-RPT generator |
-| `DNS_RESOLVERS` | (Docker's) | DNS servers the record checker uses |
+| `DNS_RESOLVERS` | (Docker's) | DNS servers the record checkers use |
 
 ## Data model
 
 ```
-Customer 1──* Domain 1──* Report 1──* Record
-                                  IncomingMessage (every email received, with status)
+Customer 1──* Domain 1──* Report 1──* Record                  DMARC
+                     1──* TlsPolicy 1──* TlsFailure            TLS-RPT (TlsReport 1──* TlsPolicy)
+IncomingMessage: every email received, with mailbox and processing status
 ```
 
 `Domain.customer_id` is nullable: domains work on their own and can be grouped
@@ -94,8 +107,8 @@ under customers at any time from the **Customers** page.
 
 ## JSON API
 
-* `GET /api/domains?range=30d`: totals per domain
-* `GET /api/domains/{domain}?range=90d`: totals, daily series, sources
+* `GET /api/domains?range=30d`: DMARC and TLS totals per domain
+* `GET /api/domains/{domain}?range=90d`: totals, daily series, sources, TLS failures
 * `GET /api/customers?range=30d`: totals per customer
 * `GET /api/check/{domain}`: live DMARC record check
 * `GET /api/check-tlsrpt/{domain}`: live TLS-RPT record check

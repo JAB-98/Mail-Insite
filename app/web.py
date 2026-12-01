@@ -17,7 +17,8 @@ from . import config, stats
 from .charts import volume_chart
 from . import tlsrpt_record
 from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
-from .db import SessionLocal, init_db
+from . import db as dbmod
+from .db import init_db
 from .ingest import get_or_create_domain, ingest_upload
 from .models import Customer, Domain, IncomingMessage, Report
 
@@ -53,7 +54,7 @@ templates = Jinja2Templates(directory=BASE / "templates")
 
 
 def get_db():
-    with SessionLocal() as db:
+    with dbmod.SessionLocal() as db:
         yield db
 
 
@@ -103,6 +104,8 @@ def overview(request: Request, db: Session = Depends(get_db)):
         range=rkey,
         totals=stats.totals(db, since),
         chart=volume_chart(stats.daily_series(db, since)),
+        tls_total=stats.tls_totals(db, since),
+        tls=stats.tls_by_domain(db, since),
         rows=rows,
         groups=stats.customer_groups(db, rows) if grouped else None,
         grouped=grouped,
@@ -130,6 +133,11 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
         sources=stats.source_table(db, since, ids),
         reporters=stats.reporter_table(db, since, ids),
         reports=stats.recent_reports(db, dom.id, since, limit=15),
+        tls_total=stats.tls_totals(db, since, ids),
+        tls_chart=volume_chart(stats.tls_daily(db, since, ids)),
+        tls_failures=stats.tls_failures(db, since, ids),
+        tls_reporters=stats.tls_reporters(db, since, ids),
+        tls_policy_types=stats.tls_policy_types(db, dom.id),
         customers=list(db.scalars(select(Customer).order_by(Customer.name))),
     )
 
@@ -222,7 +230,10 @@ def ingest_page(request: Request, db: Session = Depends(get_db)):
         "ingest.html",
         messages=msgs,
         smtp_port=config.SMTP_PORT,
-        accept_domains=config.SMTP_ACCEPT_DOMAINS,
+        dmarc_address=config.DMARC_ADDRESS,
+        tlsrpt_address=config.TLSRPT_ADDRESS,
+        dmarc_local=config.DMARC_LOCAL,
+        tlsrpt_local=config.TLSRPT_LOCAL,
         flash=request.query_params.get("msg"),
     )
 
@@ -292,8 +303,8 @@ def check_page(request: Request, domain: str = "", db: Session = Depends(get_db)
 @app.get("/tools/generate", response_class=HTMLResponse)
 def generate_page(request: Request):
     values = {k: v for k, v in request.query_params.items() if k in TAG_ORDER or k == "domain"}
-    if "rua" not in values and config.DMARC_RUA_ADDRESS:
-        values["rua"] = "mailto:" + config.DMARC_RUA_ADDRESS.removeprefix("mailto:")
+    if "rua" not in values and config.DMARC_ADDRESS:
+        values["rua"] = "mailto:" + config.DMARC_ADDRESS
     values.setdefault("p", "none")
     values["domain"] = normalise_domain(values.get("domain", ""))
     return render(request, "generate.html", v=values, record=build_record(values), tag_help=TAG_HELP)
@@ -315,8 +326,8 @@ def tlsrpt_check_page(request: Request, domain: str = ""):
 
 @app.get("/tools/tlsrpt/generate", response_class=HTMLResponse)
 def tlsrpt_generate_page(request: Request, domain: str = "", rua: str = ""):
-    if not rua and config.TLSRPT_RUA_ADDRESS:
-        rua = tlsrpt_record.normalise_uri(config.TLSRPT_RUA_ADDRESS)
+    if not rua and config.TLSRPT_ADDRESS:
+        rua = "mailto:" + config.TLSRPT_ADDRESS
     domain = normalise_domain(domain)
     return render(request, "tlsrpt_generate.html", domain=domain, rua=rua,
                   record=tlsrpt_record.build_record(rua))
@@ -359,6 +370,7 @@ def api_check(domain: str):
 @app.get("/api/domains")
 def api_domains(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
+    tls = stats.tls_by_domain(db, since)
     return {
         "range": rkey,
         "domains": [
@@ -368,6 +380,7 @@ def api_domains(request: Request, db: Session = Depends(get_db)):
                 "policy": r.policy,
                 "last_report": r.last_report.isoformat() if r.last_report else None,
                 **r.totals.as_dict(),
+                "tls": tls.get(r.domain.id, stats.TlsTotals()).as_dict(),
             }
             for r in stats.domain_table(db, since)
         ],
@@ -389,6 +402,12 @@ def api_domain(name: str, request: Request, db: Session = Depends(get_db)):
             {"date": p.day.isoformat(), "pass": p.passed, "fail": p.failed}
             for p in stats.daily_series(db, since, ids)
         ],
+        "tls": {
+            "totals": stats.tls_totals(db, since, ids).as_dict(),
+            "daily": [{"date": p.day.isoformat(), "success": p.passed, "failure": p.failed}
+                      for p in stats.tls_daily(db, since, ids)],
+            "failures": [vars(f) for f in stats.tls_failures(db, since, ids)],
+        },
         "sources": [
             {"source_ip": s.source_ip, "reporters": s.reporters, "header_from": s.header_froms, **s.totals.as_dict()}
             for s in stats.source_table(db, since, ids)

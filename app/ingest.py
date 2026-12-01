@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import Domain, IncomingMessage, Record, Report
-from .parser import ParsedReport, parse_email, reports_from_email, reports_from_file
+from .models import Domain, IncomingMessage, Record, Report, TlsFailure, TlsPolicy, TlsReport
+from .parser import Extracted, ParsedReport, parse_email, reports_from_email, reports_from_file
+from .tlsrpt_parser import ParsedTlsReport
 
 log = logging.getLogger("dmarc.ingest")
 
@@ -82,24 +83,67 @@ def store_report(db: Session, parsed: ParsedReport, incoming_id: int | None = No
     return True
 
 
-def _finish(db: Session, incoming: IncomingMessage, reports: list[ParsedReport], errors: list[str]) -> IncomingMessage:
+def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | None = None) -> bool:
+    """Insert a TLS report. Returns False if it was already stored (duplicate)."""
+    exists = db.scalar(
+        select(TlsReport.id).where(TlsReport.org_name == parsed.org_name, TlsReport.report_id == parsed.report_id)
+    )
+    if exists:
+        return False
+    rep = TlsReport(
+        incoming_message_id=incoming_id,
+        org_name=parsed.org_name,
+        report_id=parsed.report_id,
+        contact_info=parsed.contact_info,
+        date_begin=parsed.date_begin,
+        date_end=parsed.date_end,
+    )
+    for p in parsed.policies:
+        dom = get_or_create_domain(db, p.policy_domain)
+        rep.policies.append(
+            TlsPolicy(
+                domain_id=dom.id,
+                policy_type=p.policy_type,
+                policy_strings=p.policy_strings,
+                mx_hosts=p.mx_hosts,
+                success_count=p.success_count,
+                failure_count=p.failure_count,
+                failures=[TlsFailure(**vars(f)) for f in p.failures],
+            )
+        )
+    db.add(rep)
+    try:
+        with db.begin_nested():
+            db.flush()
+    except IntegrityError:
+        return False
+    return True
+
+
+def _finish(db: Session, incoming: IncomingMessage, ex: Extracted) -> IncomingMessage:
     new = 0
-    for parsed in reports:
+    for parsed in ex.dmarc:
         if store_report(db, parsed, incoming.id):
             new += 1
-    incoming.reports_found = len(reports)
+    for parsed in ex.tls:
+        if store_tls_report(db, parsed, incoming.id):
+            new += 1
+    found = len(ex.dmarc) + len(ex.tls)
+    if incoming.mailbox is None:
+        incoming.mailbox = "tlsrpt" if ex.tls and not ex.dmarc else "dmarc" if ex.dmarc else None
+    incoming.reports_found = found
     incoming.reports_new = new
-    incoming.error = "\n".join(errors) or None
-    if reports and new:
+    incoming.error = "\n".join(ex.errors) or None
+    if found and new:
         incoming.status = "ok"
-    elif reports:
+    elif found:
         incoming.status = "duplicate"
-    elif errors:
+    elif ex.errors:
         incoming.status = "error"
     else:
         incoming.status = "no_report"
     db.commit()
-    log.info("Message %s: %s (%d found, %d new)", incoming.id, incoming.status, len(reports), new)
+    log.info("Message %s (%s): %s (%d found, %d new)", incoming.id, incoming.mailbox, incoming.status, found, new)
     return incoming
 
 
@@ -109,9 +153,11 @@ def ingest_email(
     mail_from: str | None = None,
     rcpt_to: list[str] | None = None,
     peer: str | None = None,
+    mailbox: str | None = None,
 ) -> IncomingMessage:
     incoming = IncomingMessage(
         source="smtp",
+        mailbox=mailbox,
         peer=peer,
         mail_from=mail_from,
         rcpt_to=", ".join(rcpt_to or []),
@@ -123,11 +169,11 @@ def ingest_email(
     try:
         msg = parse_email(raw)
         incoming.subject = str(msg.get("Subject", ""))[:1000]
-        reports, errors = reports_from_email(msg)
+        ex = reports_from_email(msg)
     except Exception as exc:  # never lose the message because of a parser bug
         log.exception("Failed to parse message")
-        reports, errors = [], [f"{type(exc).__name__}: {exc}"]
-    return _finish(db, incoming, reports, errors)
+        ex = Extracted(errors=[f"{type(exc).__name__}: {exc}"])
+    return _finish(db, incoming, ex)
 
 
 def ingest_upload(db: Session, data: bytes, filename: str | None) -> IncomingMessage:
@@ -140,8 +186,8 @@ def ingest_upload(db: Session, data: bytes, filename: str | None) -> IncomingMes
     db.add(incoming)
     db.flush()
     try:
-        reports, errors = reports_from_file(data, filename)
+        ex = reports_from_file(data, filename)
     except Exception as exc:
         log.exception("Failed to parse upload")
-        reports, errors = [], [f"{type(exc).__name__}: {exc}"]
-    return _finish(db, incoming, reports, errors)
+        ex = Extracted(errors=[f"{type(exc).__name__}: {exc}"])
+    return _finish(db, incoming, ex)

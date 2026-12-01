@@ -152,3 +152,6 @@ header.top nav a { white-space: nowrap; }
 .tabs a.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 550; }
 .tabs a:hover { text-decoration: none; color: var(--ink); }
 .grid2 { align-items: start; }
+h2.section { font-size: 17px; margin: 28px 0 12px; }
+.pill { white-space: nowrap; }
+.subj { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

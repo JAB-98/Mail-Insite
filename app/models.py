@@ -1,6 +1,7 @@
 """Data model.
 
-Customer 1--* Domain 1--* Report 1--* Record
+Customer 1--* Domain 1--* Report 1--* Record          (DMARC aggregate reports)
+                   Domain 1--* TlsPolicy 1--* TlsFailure  (TLS-RPT; TlsReport 1--* TlsPolicy)
 
 Customers are optional: a Domain's customer_id is nullable, so domains work on
 their own today and can be grouped under customers later without a migration.
@@ -60,6 +61,7 @@ class IncomingMessage(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     source: Mapped[str] = mapped_column(String(20), default="smtp")  # smtp | upload
+    mailbox: Mapped[str | None] = mapped_column(String(20))  # dmarc | tlsrpt
     peer: Mapped[str | None] = mapped_column(String(100))
     mail_from: Mapped[str | None] = mapped_column(String(500))
     rcpt_to: Mapped[str | None] = mapped_column(Text)
@@ -132,3 +134,59 @@ class Record(Base):
     reasons: Mapped[list | None] = mapped_column(JSON)
 
     report: Mapped[Report] = relationship(back_populates="records")
+
+
+class TlsReport(Base):
+    """One SMTP TLS report (RFC 8460) from one sending organisation."""
+
+    __tablename__ = "tls_reports"
+    __table_args__ = (UniqueConstraint("org_name", "report_id", name="uq_tls_report"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incoming_message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("incoming_messages.id", ondelete="SET NULL")
+    )
+    org_name: Mapped[str] = mapped_column(String(300))
+    report_id: Mapped[str] = mapped_column(String(300))
+    contact_info: Mapped[str | None] = mapped_column(String(300))
+    date_begin: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    date_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    policies: Mapped[list["TlsPolicy"]] = relationship(back_populates="report", cascade="all, delete-orphan")
+
+
+class TlsPolicy(Base):
+    """Per-domain/per-policy result inside a TLS report, with session counts."""
+
+    __tablename__ = "tls_policies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tls_report_pk: Mapped[int] = mapped_column(ForeignKey("tls_reports.id", ondelete="CASCADE"), index=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
+    policy_type: Mapped[str] = mapped_column(String(30))  # sts | tlsa | no-policy-found
+    policy_strings: Mapped[list | None] = mapped_column(JSON)
+    mx_hosts: Mapped[list | None] = mapped_column(JSON)
+    success_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    failure_count: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    report: Mapped[TlsReport] = relationship(back_populates="policies")
+    domain: Mapped[Domain] = relationship()
+    failures: Mapped[list["TlsFailure"]] = relationship(back_populates="policy", cascade="all, delete-orphan")
+
+
+class TlsFailure(Base):
+    __tablename__ = "tls_failures"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    policy_pk: Mapped[int] = mapped_column(ForeignKey("tls_policies.id", ondelete="CASCADE"), index=True)
+    result_type: Mapped[str] = mapped_column(String(60))
+    sending_mta_ip: Mapped[str | None] = mapped_column(String(45))
+    receiving_mx_hostname: Mapped[str | None] = mapped_column(String(253))
+    receiving_mx_helo: Mapped[str | None] = mapped_column(String(253))
+    receiving_ip: Mapped[str | None] = mapped_column(String(45))
+    failed_session_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    additional_information: Mapped[str | None] = mapped_column(Text)
+    failure_reason_code: Mapped[str | None] = mapped_column(Text)
+
+    policy: Mapped[TlsPolicy] = relationship(back_populates="failures")

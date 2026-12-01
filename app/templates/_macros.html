@@ -18,12 +18,12 @@
 {% if t.messages %}<span class="bar" aria-hidden="true"><i class="{{ 'full' if t.passed == t.messages }}" style="width: {{ (100 * t.passed / t.messages)|round(1) }}%"></i></span>{% endif %}<span class="{{ t.pass_pct|pct_class }}">{{ t.pass_pct|pct }}</span>
 {%- endmacro %}
 
-{% macro volume(chart, title='Volume over time') -%}
+{% macro volume(chart, title='Volume over time', plabel='DMARC pass', flabel='DMARC fail', unit='messages', empty='No report data in this period.') -%}
 <div class="card chart">
   <h2>{{ title }}</h2>
   {% if chart %}
-  <div class="legend"><span style="--c: var(--pass)">DMARC pass</span><span style="--c: var(--fail)">DMARC fail</span></div>
-  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily message volume, pass and fail">
+  <div class="legend"><span style="--c: var(--pass)">{{ plabel }}</span><span style="--c: var(--fail)">{{ flabel }}</span></div>
+  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily {{ unit }}, {{ plabel }} and {{ flabel }}" data-unit="{{ unit }}" data-plabel="{{ plabel }}" data-flabel="{{ flabel }}">
     {% for y, v in chart.yticks %}
     <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"></line>
     <text class="axis" x="{{ chart.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v|num }}</text>
@@ -36,7 +36,7 @@
     {% for x, l in chart.xlabels %}<text class="axis" x="{{ x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
   </svg>
   {% else %}
-  <div class="empty">No report data in this period.</div>
+  <div class="empty">{{ empty }}</div>
   {% endif %}
 </div>
 {%- endmacro %}

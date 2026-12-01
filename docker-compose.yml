@@ -1,12 +1,16 @@
 # DMARC monitor stack:
 #   db    - PostgreSQL holding domains, reports and records
-#   smtp  - receive-only SMTP server that ingests aggregate (rua) reports
+#   smtp  - receive-only SMTP server with two mailboxes: dmarc@MAIL_DOMAIN and tlsrpt@MAIL_DOMAIN
 #   web   - dashboard, DMARC record checker/generator and JSON API on http://localhost:8080
 name: dmarc-monitor
 
 x-app-env: &app-env
   DATABASE_URL: postgresql+psycopg://dmarc:${POSTGRES_PASSWORD:-dmarc}@db:5432/dmarc
   STORE_RAW_MESSAGES: ${STORE_RAW_MESSAGES:-true}
+  # Two mailboxes are created on this domain: dmarc@ and tlsrpt@
+  MAIL_DOMAIN: ${MAIL_DOMAIN:-}
+  DMARC_MAILBOX: ${DMARC_MAILBOX:-dmarc}
+  TLSRPT_MAILBOX: ${TLSRPT_MAILBOX:-tlsrpt}
 
 services:
   db:
@@ -31,8 +35,6 @@ services:
     environment:
       <<: *app-env
       SMTP_PORT: "2525"
-      # Only accept mail addressed to these domains (comma separated). Empty = any.
-      SMTP_ACCEPT_DOMAINS: ${SMTP_ACCEPT_DOMAINS:-}
     ports:
       # Host port 25 for real MX delivery; change SMTP_PUBLISH_PORT if 25 is taken.
       - "${SMTP_PUBLISH_PORT:-25}:2525"
@@ -46,12 +48,8 @@ services:
     environment:
       <<: *app-env
       SMTP_PORT: ${SMTP_PUBLISH_PORT:-25}
-      SMTP_ACCEPT_DOMAINS: ${SMTP_ACCEPT_DOMAINS:-}
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
       BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
-      # Pre-fills rua= in the record generator, e.g. dmarc@reports.yourcompany.com
-      DMARC_RUA_ADDRESS: ${DMARC_RUA_ADDRESS:-}
-      TLSRPT_RUA_ADDRESS: ${TLSRPT_RUA_ADDRESS:-}
       # Optional DNS servers for the record checker (comma separated). Default: Docker's resolver.
       DNS_RESOLVERS: ${DNS_RESOLVERS:-}
     ports:

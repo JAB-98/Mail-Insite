@@ -74,7 +74,7 @@ def _read_limited(stream, limit: int) -> bytes:
 
 
 def payload_to_xml_documents(data: bytes, filename: str | None = None) -> list[bytes]:
-    """Return the XML documents contained in an attachment payload."""
+    """Return the XML (DMARC) and JSON (TLS-RPT) documents contained in an attachment payload."""
     limit = config.MAX_REPORT_BYTES
     if data[:4] == b"PK\x03\x04":
         docs = []
@@ -92,7 +92,7 @@ def payload_to_xml_documents(data: bytes, filename: str | None = None) -> list[b
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
             return payload_to_xml_documents(_read_limited(gz, limit), filename)
     stripped = data.lstrip(b"\xef\xbb\xbf \t\r\n")
-    if stripped.startswith(b"<"):
+    if stripped.startswith(b"<") or stripped.startswith(b"{"):
         return [stripped]
     return []
 
@@ -199,16 +199,37 @@ def parse_email(raw: bytes) -> EmailMessage:
     return BytesParser(policy=policy.default).parsebytes(raw)  # type: ignore[return-value]
 
 
-def reports_from_email(msg: EmailMessage) -> tuple[list[ParsedReport], list[str]]:
-    """Return (reports, errors) for every report-looking part of the email."""
-    reports: list[ParsedReport] = []
-    errors: list[str] = []
+@dataclass
+class Extracted:
+    dmarc: list[ParsedReport] = field(default_factory=list)
+    tls: list = field(default_factory=list)  # list[ParsedTlsReport]
+    errors: list[str] = field(default_factory=list)
+
+    def add_document(self, doc: bytes, label: str) -> None:
+        from .tlsrpt_parser import TlsReportParseError, looks_like_tls_report, parse_tls_report
+
+        try:
+            if doc.lstrip().startswith(b"{"):
+                if looks_like_tls_report(doc):
+                    self.tls.append(parse_tls_report(doc))
+                else:
+                    self.errors.append(f"{label}: JSON document is not a TLS report")
+            else:
+                self.dmarc.append(parse_report_xml(doc))
+        except (ReportParseError, TlsReportParseError) as exc:
+            self.errors.append(f"{label}: {exc}")
+
+
+def reports_from_email(msg: EmailMessage) -> Extracted:
+    """Extract DMARC and TLS-RPT reports from every report-looking part of the email."""
+    out = Extracted()
+    errors = out.errors
     for part in msg.walk():
         if part.is_multipart():
             continue
         ctype = part.get_content_type()
         filename = part.get_filename()
-        if ctype.startswith("text/") and ctype not in ("text/xml",) and not filename:
+        if ctype.startswith("text/") and ctype not in ("text/xml", "text/json") and not filename:
             continue  # message body text
         try:
             payload = part.get_payload(decode=True)
@@ -222,28 +243,22 @@ def reports_from_email(msg: EmailMessage) -> tuple[list[ParsedReport], list[str]
             errors.append(f"{filename or ctype}: {exc}")
             continue
         for doc in docs:
-            try:
-                reports.append(parse_report_xml(doc))
-            except ReportParseError as exc:
-                errors.append(f"{filename or ctype}: {exc}")
-    return reports, errors
+            out.add_document(doc, filename or ctype)
+    return out
 
 
-def reports_from_file(data: bytes, filename: str | None = None) -> tuple[list[ParsedReport], list[str]]:
-    """Accept either a raw report file (.xml/.gz/.zip) or a whole .eml message."""
+def reports_from_file(data: bytes, filename: str | None = None) -> Extracted:
+    """Accept a raw report file (.xml/.json/.gz/.zip) or a whole .eml message."""
     head = data.lstrip()[:2000].lower()
-    looks_like_email = data[:4] != b"PK\x03\x04" and data[:2] != b"\x1f\x8b" and not head.startswith(b"<") and (
+    looks_like_email = data[:4] != b"PK\x03\x04" and data[:2] != b"\x1f\x8b" and not head.startswith((b"<", b"{")) and (
         b"\ncontent-type:" in b"\n" + head or b"\nfrom:" in b"\n" + head or b"\nreceived:" in b"\n" + head
     )
     if looks_like_email:
         return reports_from_email(parse_email(data))
-    reports, errors = [], []
+    out = Extracted()
     try:
         for doc in payload_to_xml_documents(data, filename):
-            try:
-                reports.append(parse_report_xml(doc))
-            except ReportParseError as exc:
-                errors.append(str(exc))
+            out.add_document(doc, filename or "upload")
     except (ReportParseError, zipfile.BadZipFile, OSError, EOFError) as exc:
-        errors.append(str(exc))
-    return reports, errors
+        out.errors.append(str(exc))
+    return out

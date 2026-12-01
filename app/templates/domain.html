@@ -17,6 +17,41 @@
   <h2>Sending sources</h2>
   {{ sources_table(sources) }}
 </div>
+<h2 class="section" id="tls">SMTP TLS (TLS-RPT)</h2>
+{% if tls_total.sessions or tls_total.reports %}
+<div class="tiles">
+  <div class="tile"><div class="k">TLS sessions</div><div class="v">{{ tls_total.sessions|num }}</div><div class="n">{{ tls_total.reports|num }} reports</div></div>
+  <div class="tile"><div class="k">TLS success</div><div class="v {{ tls_total.success_pct|pct_class }}">{{ tls_total.success_pct|pct }}</div><div class="n">{{ tls_total.success|num }} successful</div></div>
+  <div class="tile"><div class="k">Failed sessions</div><div class="v {{ 'bad' if tls_total.failure }}">{{ tls_total.failure|num }}</div><div class="n">{{ tls_failures|length }} failure type{{ '' if tls_failures|length == 1 else 's' }}</div></div>
+  <div class="tile"><div class="k">Policy seen by senders</div><div class="v" style="font-size:18px;padding:4px 0">{% for p in tls_policy_types %}<span class="pill {{ 'good' if p in ('sts', 'tlsa') else 'warn' }}">{{ {'sts': 'MTA-STS', 'tlsa': 'DANE', 'no-policy-found': 'none'}.get(p, p) }}</span> {% else %}–{% endfor %}</div><div class="n">from the latest report</div></div>
+</div>
+{{ volume(tls_chart, 'TLS sessions over time', 'Successful', 'Failed', 'sessions') }}
+<div class="grid2">
+  <div class="card">
+    <h2>TLS failures</h2>
+    {% if tls_failures %}
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Result</th><th>Receiving MX</th><th class="r">Sessions</th><th class="r">Sending IPs</th><th class="r">Reporters</th></tr></thead>
+      <tbody>
+      {% for f in tls_failures %}
+      <tr><td class="mono">{{ f.result_type }}</td><td>{{ f.receiving_mx_hostname or '–' }}</td><td class="r bad">{{ f.sessions|num }}</td><td class="r">{{ f.senders }}</td><td class="r">{{ f.reporters }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">No TLS failures reported in this period.</div>{% endif %}
+  </div>
+  <div class="card">
+    <h2>TLS reporters</h2>
+    <table><tbody>
+    {% for name, t in tls_reporters %}<tr><td>{{ name }}</td><td class="r">{{ t.sessions|num }}</td><td class="r {{ t.success_pct|pct_class }}">{{ t.success_pct|pct }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="empty">No TLS reports for this domain in this period. Publish a TLS-RPT record pointing at the TLS-RPT mailbox: <a href="/tools/tlsrpt/check?domain={{ domain.name }}">check</a> or <a href="/tools/tlsrpt/generate?domain={{ domain.name }}">generate</a> one.</div></div>
+{% endif %}
+
+<h2 class="section">DMARC reports</h2>
 <div class="grid2">
   <div class="card">
     <h2>Recent reports</h2>

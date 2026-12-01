@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .models import Customer, Domain, Record, Report
+from .models import Customer, Domain, Record, Report, TlsFailure, TlsPolicy, TlsReport
 
 RANGES = {"7d": 7, "30d": 30, "90d": 90, "365d": 365, "all": None}
 DEFAULT_RANGE = "30d"
@@ -239,3 +239,128 @@ def customer_groups(db: Session, rows: list[DomainRow]) -> list[tuple[Customer |
         out.append((customers.get(cid) if cid else None, t, members))
     out.sort(key=lambda g: (g[0] is None, g[0].name.lower() if g[0] else ""))
     return out
+
+
+# ------------------------------------------------------------------ TLS-RPT
+
+@dataclass
+class TlsTotals:
+    success: int = 0
+    failure: int = 0
+    reports: int = 0
+
+    @property
+    def sessions(self) -> int:
+        return self.success + self.failure
+
+    @property
+    def success_pct(self):
+        return _pct(self.success, self.sessions)
+
+    def as_dict(self) -> dict:
+        return {"sessions": self.sessions, "success": self.success, "failure": self.failure,
+                "success_pct": self.success_pct, "reports": self.reports}
+
+
+_TLS_AGG = (
+    func.coalesce(func.sum(TlsPolicy.success_count), 0),
+    func.coalesce(func.sum(TlsPolicy.failure_count), 0),
+    func.count(func.distinct(TlsReport.id)),
+)
+
+
+def _tls_filtered(stmt, since, domain_ids):
+    stmt = stmt.select_from(TlsPolicy).join(TlsReport, TlsPolicy.tls_report_pk == TlsReport.id)
+    if since is not None:
+        stmt = stmt.where(TlsReport.date_begin >= since)
+    if domain_ids is not None:
+        stmt = stmt.where(TlsPolicy.domain_id.in_(domain_ids or [-1]))
+    return stmt
+
+
+def tls_totals(db: Session, since=None, domain_ids=None) -> TlsTotals:
+    row = db.execute(_tls_filtered(select(*_TLS_AGG), since, domain_ids)).one()
+    return TlsTotals(*(int(v or 0) for v in row))
+
+
+def tls_by_domain(db: Session, since=None) -> dict[int, TlsTotals]:
+    stmt = _tls_filtered(select(TlsPolicy.domain_id, *_TLS_AGG), since, None).group_by(TlsPolicy.domain_id)
+    return {row[0]: TlsTotals(*(int(v or 0) for v in row[1:])) for row in db.execute(stmt)}
+
+
+def tls_daily(db: Session, since=None, domain_ids=None) -> list[DayPoint]:
+    stmt = _tls_filtered(select(TlsReport.date_begin, *_TLS_AGG[:2]), since, domain_ids).group_by(TlsReport.date_begin)
+    buckets: dict[date, DayPoint] = {}
+    for begin, ok, bad in db.execute(stmt):
+        if begin.tzinfo is None:
+            begin = begin.replace(tzinfo=timezone.utc)
+        d = begin.astimezone(timezone.utc).date()
+        p = buckets.setdefault(d, DayPoint(d))
+        p.passed += int(ok)
+        p.failed += int(bad)
+    if not buckets:
+        return []
+    start = since.date() if since else min(buckets)
+    end = max(max(buckets), datetime.now(timezone.utc).date() if since else max(buckets))
+    out, d = [], start
+    while d <= end:
+        out.append(buckets.get(d, DayPoint(d)))
+        d += timedelta(days=1)
+    return out
+
+
+@dataclass
+class TlsFailureRow:
+    result_type: str
+    receiving_mx_hostname: str | None
+    sessions: int
+    senders: int
+    reporters: int
+
+
+def tls_failures(db: Session, since=None, domain_ids=None, limit: int = 50) -> list[TlsFailureRow]:
+    stmt = (
+        _tls_filtered(
+            select(
+                TlsFailure.result_type,
+                TlsFailure.receiving_mx_hostname,
+                func.sum(TlsFailure.failed_session_count),
+                func.count(func.distinct(TlsFailure.sending_mta_ip)),
+                func.count(func.distinct(TlsReport.org_name)),
+            ),
+            since,
+            domain_ids,
+        )
+        .join(TlsFailure, TlsFailure.policy_pk == TlsPolicy.id)
+        .group_by(TlsFailure.result_type, TlsFailure.receiving_mx_hostname)
+        .order_by(func.sum(TlsFailure.failed_session_count).desc())
+        .limit(limit)
+    )
+    return [TlsFailureRow(r[0], r[1], int(r[2] or 0), int(r[3]), int(r[4])) for r in db.execute(stmt)]
+
+
+def tls_reporters(db: Session, since=None, domain_ids=None) -> list[tuple[str, TlsTotals]]:
+    stmt = (
+        _tls_filtered(select(TlsReport.org_name, *_TLS_AGG), since, domain_ids)
+        .group_by(TlsReport.org_name)
+        .order_by(func.sum(TlsPolicy.success_count + TlsPolicy.failure_count).desc())
+    )
+    return [(r[0], TlsTotals(*(int(v or 0) for v in r[1:]))) for r in db.execute(stmt)]
+
+
+def tls_policy_types(db: Session, domain_id: int) -> list[str]:
+    latest = db.scalar(
+        select(TlsReport.date_begin)
+        .join(TlsPolicy, TlsPolicy.tls_report_pk == TlsReport.id)
+        .where(TlsPolicy.domain_id == domain_id)
+        .order_by(TlsReport.date_begin.desc())
+        .limit(1)
+    )
+    if latest is None:
+        return []
+    q = (
+        select(TlsPolicy.policy_type).distinct()
+        .join(TlsReport, TlsPolicy.tls_report_pk == TlsReport.id)
+        .where(TlsPolicy.domain_id == domain_id, TlsReport.date_begin == latest)
+    )
+    return sorted(db.scalars(q))

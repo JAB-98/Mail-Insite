@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import io
+import json
 import random
 import smtplib
 import zipfile
@@ -76,12 +77,55 @@ def make_message(domain, org, email, kind, xml: str, rid: str, begin, end, to: s
     return msg
 
 
+TLS_REPORTERS = [("Google Inc.", "smtp-tls-reporting@google.com"), ("Microsoft Corporation", "tlsrpt-noreply@microsoft.com")]
+
+
+def build_tls_json(domain, org, contact, rid, begin, end, rng: random.Random) -> dict:
+    ok = rng.randint(200, 3000)
+    failures = []
+    if rng.random() < 0.35:
+        failures.append({"result-type": rng.choice(["certificate-expired", "starttls-not-supported", "certificate-host-mismatch"]),
+                         "sending-mta-ip": rng.choice(["209.85.220.41", "40.107.22.51"]),
+                         "receiving-mx-hostname": f"mx2.{domain}", "receiving-ip": "198.51.100.25",
+                         "failed-session-count": rng.randint(1, 60)})
+    if rng.random() < 0.1:
+        failures.append({"result-type": "sts-policy-fetch-error", "sending-mta-ip": "209.85.220.69",
+                         "receiving-mx-hostname": f"mx1.{domain}", "failed-session-count": rng.randint(1, 10)})
+    return {
+        "organization-name": org,
+        "date-range": {"start-datetime": begin.strftime("%Y-%m-%dT%H:%M:%SZ"), "end-datetime": end.strftime("%Y-%m-%dT%H:%M:%SZ")},
+        "contact-info": contact,
+        "report-id": rid,
+        "policies": [{
+            "policy": {"policy-type": "sts" if domain == "example.com" else "no-policy-found",
+                       "policy-string": ["version: STSv1", "mode: enforce", f"mx: mx1.{domain}", "max_age: 604800"] if domain == "example.com" else [],
+                       "policy-domain": domain, "mx-host": [f"mx1.{domain}"]},
+            "summary": {"total-successful-session-count": ok, "total-failure-session-count": sum(f["failed-session-count"] for f in failures)},
+            "failure-details": failures,
+        }],
+    }
+
+
+def make_tls_message(domain, org, contact, report: dict, begin, to: str) -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = contact
+    msg["To"] = to
+    msg["Subject"] = f"Report Domain: {domain} Submitter: {org} Report-ID: <{report['report-id']}>"
+    msg["TLS-Report-Domain"] = domain
+    msg["TLS-Report-Submitter"] = org
+    msg.set_content("This is an aggregate TLS report.")
+    fname = f"{org.split()[0].lower()}!{domain}!{int(begin.timestamp())}!{int(begin.timestamp()) + 86399}!{report['report-id']}.json.gz"
+    msg.add_attachment(gzip.compress(json.dumps(report).encode()), maintype="application", subtype="tlsrpt+gzip", filename=fname)
+    return msg
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2525)
     ap.add_argument("--days", type=int, default=30)
-    ap.add_argument("--to", default="dmarc@reports.example.com")
+    ap.add_argument("--to", default="dmarc@reports.example.com", help="DMARC mailbox")
+    ap.add_argument("--tls-to", default="tlsrpt@reports.example.com", help="TLS-RPT mailbox")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
     rng = random.Random(args.seed)
@@ -97,6 +141,11 @@ def main():
                     xml = build_xml(domain, org, email, rid, begin, end, rng)
                     msg = make_message(domain, org, email, kind, xml, rid, begin, end, args.to)
                     s.send_message(msg)
+                    sent += 1
+                for org, contact in TLS_REPORTERS:
+                    rid = f"{begin:%Y-%m-%d}T00:00:00Z_{domain}_{org.split()[0].lower()}"
+                    rep = build_tls_json(domain, org, contact, rid, begin, end, rng)
+                    s.send_message(make_tls_message(domain, org, contact, rep, begin, args.tls_to))
                     sent += 1
     print(f"Sent {sent} report emails to {args.host}:{args.port}")
 
