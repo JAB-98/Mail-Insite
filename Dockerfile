@@ -20,7 +20,8 @@ LABEL org.opencontainers.image.title="DMARC Monitor" \
       org.opencontainers.image.description="DMARC and SMTP TLS (TLS-RPT) report monitoring with a built-in SMTP receiver" \
       org.opencontainers.image.revision=${BUILD_COMMIT} \
       org.opencontainers.image.created=${BUILD_DATE} \
-      org.opencontainers.image.source=${SOURCE_URL}
+      org.opencontainers.image.source=${SOURCE_URL} \
+      org.opencontainers.image.licenses="Apache-2.0"
 
 RUN useradd --system --uid 10001 dmarc && mkdir -p /data && chown dmarc /data
 USER dmarc

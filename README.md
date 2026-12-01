@@ -214,3 +214,7 @@ info, and a smoke test of the full stack.
 
 Bump `VERSION`, add a `CHANGELOG.md` entry, tag `vX.Y.Z`. `make up` bakes the
 version, commit and date into the image.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
