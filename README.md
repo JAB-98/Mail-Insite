@@ -46,7 +46,7 @@ To clear the sample data afterwards: `docker compose down -v` (deletes the datab
 Older reports sitting in a mailbox can be imported on the **Ingest log** page
 (upload `.eml`, `.zip`, `.gz` or `.xml` files).
 
-## DMARC record tools
+## DNS record tools (DMARC and TLS-RPT)
 
 * **Check record** (`/tools/check`): looks up `_dmarc.<domain>` live, validates
   every tag, flags weak settings (p=none, pct<100, sp=none), duplicate records,
@@ -58,6 +58,14 @@ Older reports sitting in a mailbox can be imported on the **Ingest log** page
   authorisation record you need. "Edit in generator" on the checker pre-fills
   it with a domain's current record. Set `DMARC_RUA_ADDRESS` so `rua=` defaults
   to this monitor's address.
+* **TLS-RPT** (same pages, TLS-RPT tab): checks `_smtp._tls.<domain>` (version,
+  required `rua`, valid `mailto:`/`https://` destinations, duplicate records)
+  and whether MTA-STS is published; the generator builds the record with a live
+  preview. Also at `GET /api/check-tlsrpt/<domain>`. Set `TLSRPT_RUA_ADDRESS`
+  to pre-fill the generator.
+
+The dashboard follows your system's light/dark setting by default; the button
+at the top right switches between Auto, Light and Dark (remembered per browser).
 
 ## Configuration
 
@@ -71,6 +79,7 @@ Older reports sitting in a mailbox can be imported on the **Ingest log** page
 | `STORE_RAW_MESSAGES` | `true` | Keep each received email for download/re-processing |
 | `SMTP_MAX_MESSAGE_BYTES` | 25 MB | Largest accepted email |
 | `DMARC_RUA_ADDRESS` | (none) | Default `rua=` address in the generator |
+| `TLSRPT_RUA_ADDRESS` | (none) | Default `rua=` in the TLS-RPT generator |
 | `DNS_RESOLVERS` | (Docker's) | DNS servers the record checker uses |
 
 ## Data model
@@ -89,6 +98,7 @@ under customers at any time from the **Customers** page.
 * `GET /api/domains/{domain}?range=90d`: totals, daily series, sources
 * `GET /api/customers?range=30d`: totals per customer
 * `GET /api/check/{domain}`: live DMARC record check
+* `GET /api/check-tlsrpt/{domain}`: live TLS-RPT record check
 
 `range` is one of `7d`, `30d`, `90d`, `365d`, `all`.
 

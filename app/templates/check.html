@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% from "_macros.html" import tool_tabs %}
 {% block title %}Check DMARC record · DMARC Monitor{% endblock %}
 {% macro icon(level) -%}
 {% if level == 'error' %}<span class="pill bad">✕ error</span>{% elif level == 'warning' %}<span class="pill warn">! warning</span>{% elif level == 'ok' %}<span class="pill good">✓ ok</span>{% else %}<span class="pill">i info</span>{% endif %}
 {%- endmacro %}
 {% block content %}
+{{ tool_tabs('check', 'dmarc', result.domain if result else '') }}
 <div class="head"><div><h1>Check a DMARC record</h1><div class="sub">Looks up the live DNS record, validates it, and checks that external report addresses are authorised.</div></div></div>
 <div class="card">
   <form class="inline" method="get" action="/tools/check" style="flex-wrap:wrap">
@@ -24,7 +26,7 @@
           {% elif result.status == 'warning' %}<span class="pill warn">! Valid, with warnings</span>
           {% elif result.status == 'missing' %}<span class="pill bad">✕ No DMARC record</span>
           {% else %}<span class="pill bad">✕ Problems found</span>{% endif %}
-          {% if monitored %} · <a href="/domains/{{ monitored.name }}">View report statistics</a>{% endif %}
+          {% if monitored %} · <a href="/domains/{{ monitored.name }}">View report statistics</a>{% endif %} · <a href="/tools/tlsrpt/check?domain={{ result.domain }}">Check TLS-RPT</a>
         </div>
       </div>
       <a href="{{ gen_link }}"><button type="button">{{ 'Edit in generator' if result.parsed and not result.inherited else 'Create a record' }}</button></a>

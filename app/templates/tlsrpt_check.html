@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tool_tabs, finding_icon %}
+{% block title %}Check TLS-RPT record · DMARC Monitor{% endblock %}
+{% block content %}
+{{ tool_tabs('check', 'tlsrpt', result.domain if result else '') }}
+<div class="head"><div><h1>Check a TLS-RPT record</h1><div class="sub">SMTP TLS Reporting (RFC 8460) tells sending servers where to report failed encrypted deliveries to your domain.</div></div></div>
+<div class="card">
+  <form class="inline" method="get" action="/tools/tlsrpt/check" style="flex-wrap:wrap">
+    <input type="text" name="domain" value="{{ domain }}" placeholder="example.com" required autofocus style="min-width:260px">
+    <button class="primary">Check</button>
+  </form>
+</div>
+{% if result %}
+  {% if result.error %}
+  <div class="card"><span class="pill bad">✕ error</span> {{ result.error }}</div>
+  {% else %}
+  <div class="card">
+    <div class="head" style="margin-bottom:8px">
+      <div>
+        <h2 style="margin:0">{{ result.domain }}</h2>
+        <div class="sub">
+          {% if result.status == 'ok' %}<span class="pill good">✓ Valid record</span>
+          {% elif result.status == 'warning' %}<span class="pill warn">! Valid, with warnings</span>
+          {% elif result.status == 'missing' %}<span class="pill bad">✕ No TLS-RPT record</span>
+          {% else %}<span class="pill bad">✕ Problems found</span>{% endif %}
+          · <a href="/tools/check?domain={{ result.domain }}">Check DMARC</a>
+        </div>
+      </div>
+      <a href="{{ gen_link }}"><button type="button">{{ 'Edit in generator' if result.parsed else 'Create a record' }}</button></a>
+    </div>
+    {% for r in result.records %}
+    <div class="sub">TXT at <code>{{ result.record_name }}</code></div>
+    <pre class="record">{{ r }}</pre>
+    {% endfor %}
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>Findings</h2>
+      <table><tbody>
+      {% for f in result.all_findings %}
+        <tr><td style="width:1%;white-space:nowrap">{{ finding_icon(f.level) }}</td><td style="overflow-wrap:anywhere">{{ f.message }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+    <div>
+      {% if result.parsed %}
+      <div class="card">
+        <h2>Report destinations</h2>
+        <table><tbody>
+        {% for u in result.parsed.uris %}
+          <tr><td class="muted" style="width:1%">{{ 'Email' if u.lower().startswith('mailto:') else 'HTTPS' }}</td><td class="mono" style="overflow-wrap:anywhere">{{ u }}</td></tr>
+        {% else %}<tr><td class="muted">None</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+      {% endif %}
+      <div class="card">
+        <h2>MTA-STS</h2>
+        {% for s in result.mta_sts %}<div class="sub">TXT at <code>_mta-sts.{{ result.domain }}</code></div><pre class="record">{{ s }}</pre>{% else %}<p class="muted" style="margin:0">No MTA-STS record found on {{ result.domain }}.</p>{% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -65,3 +65,15 @@
 </table></div>
 {% else %}<div class="empty">No sources in this period.</div>{% endif %}
 {%- endmacro %}
+
+{% macro tool_tabs(action, current, domain='') -%}
+{% set q = ('?domain=' ~ (domain|urlencode)) if domain else '' %}
+<nav class="tabs" aria-label="Record type">
+  <a href="/tools/{{ action }}{{ q }}" class="{{ 'on' if current == 'dmarc' }}">DMARC</a>
+  <a href="/tools/tlsrpt/{{ action }}{{ q }}" class="{{ 'on' if current == 'tlsrpt' }}">TLS-RPT</a>
+</nav>
+{%- endmacro %}
+
+{% macro finding_icon(level) -%}
+{% if level == 'error' %}<span class="pill bad">✕ error</span>{% elif level == 'warning' %}<span class="pill warn">! warning</span>{% elif level == 'ok' %}<span class="pill good">✓ ok</span>{% else %}<span class="pill">i info</span>{% endif %}
+{%- endmacro %}

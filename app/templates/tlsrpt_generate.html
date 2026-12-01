@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tool_tabs %}
+{% block title %}Generate TLS-RPT record · DMARC Monitor{% endblock %}
+{% block content %}
+{{ tool_tabs('generate', 'tlsrpt', domain) }}
+<div class="head"><div><h1>Generate a TLS-RPT record</h1><div class="sub">Sending servers will send daily reports of TLS failures on mail to your domain to these addresses.</div></div></div>
+<div class="grid2">
+  <form class="card gen" method="get" action="/tools/tlsrpt/generate" id="gen">
+    <label>Domain<input type="text" name="domain" id="f-domain" value="{{ domain }}" placeholder="example.com"></label>
+    <label>Report destinations (rua) <small>Comma separated. Email addresses (mailto:) and/or HTTPS endpoints. Plain email addresses get mailto: added.</small>
+      <input type="text" name="rua" id="f-rua" value="{{ rua }}" placeholder="tlsrpt@example.com"></label>
+    <noscript><button class="primary">Update record</button></noscript>
+  </form>
+  <div>
+    <div class="card">
+      <h2>DNS record</h2>
+      <table class="kv"><tbody>
+        <tr><th>Type</th><td class="mono">TXT</td></tr>
+        <tr><th>Name</th><td class="mono"><span id="out-name">_smtp._tls{{ '.' + domain if domain }}</span> <button type="button" class="copy" data-copy="out-name">Copy</button></td></tr>
+        <tr><th>Value</th><td><pre class="record" id="out-record">{{ record }}</pre><button type="button" class="copy" data-copy="out-record">Copy</button></td></tr>
+      </tbody></table>
+      <p class="muted" style="margin-bottom:0">Some DNS providers want only <code>_smtp._tls</code> as the name and add the domain themselves.</p>
+    </div>
+    <div class="card"><h2>Notes</h2><ul id="hint-list"></ul></div>
+    <div class="card"><a id="check-link" href="/tools/tlsrpt/check?domain={{ domain }}">Check this domain's current record</a></div>
+  </div>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const norm = (u) => /^(mailto:|https?:\/\/)/i.test(u) ? u : (u.includes("@") ? "mailto:" + u : "https://" + u);
+  function update() {
+    const domain = $("f-domain").value.trim().toLowerCase().replace(/^_smtp\._tls\./, "").replace(/\.$/, "");
+    const uris = $("f-rua").value.split(/[,;\s]+/).map((u) => u.trim()).filter(Boolean).map(norm);
+    $("out-record").textContent = "v=TLSRPTv1; rua=" + uris.join(",") + ";";
+    $("out-name").textContent = "_smtp._tls" + (domain ? "." + domain : "");
+    $("check-link").href = "/tools/tlsrpt/check?domain=" + encodeURIComponent(domain);
+    const hints = [];
+    if (!uris.length) hints.push("Add at least one destination. The record is invalid without rua.");
+    if (uris.some((u) => /^http:\/\//i.test(u))) hints.push("HTTP endpoints are not allowed. Use https://.");
+    if (uris.some((u) => /^mailto:/i.test(u))) hints.push("Email reports arrive as gzipped JSON attachments, one per sending provider per day.");
+    if (uris.some((u) => /^https:/i.test(u))) hints.push("HTTPS endpoints receive a POST with content type application/tlsrpt+gzip.");
+    hints.push("TLS-RPT is most useful together with MTA-STS or DANE, which tell senders to require encryption.");
+    $("hint-list").replaceChildren(...hints.map((h) => { const li = document.createElement("li"); li.textContent = h; return li; }));
+  }
+  $("gen").addEventListener("input", update);
+  $("gen").addEventListener("submit", (e) => e.preventDefault());
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", () => {
+    navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => {
+      const t = b.textContent; b.textContent = "Copied"; setTimeout(() => (b.textContent = t), 1200);
+    });
+  }));
+  update();
+})();
+</script>
+{% endblock %}

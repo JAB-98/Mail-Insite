@@ -6,8 +6,10 @@
   {% for val, label in options %}<option value="{{ val }}" {{ 'selected' if (current or '') == val }}>{{ label }}</option>{% endfor %}
 </select>
 {%- endmacro %}
+{% from "_macros.html" import tool_tabs %}
 {% set POL = [('none', 'none: monitor only'), ('quarantine', 'quarantine: send to spam'), ('reject', 'reject: block')] %}
 {% block content %}
+{{ tool_tabs('generate', 'dmarc', v.domain) }}
 <div class="head"><div><h1>Generate a DMARC record</h1><div class="sub">Fill in the options and copy the DNS record. Defaults are left out to keep the record short.</div></div></div>
 <div class="grid2">
   <form class="card gen" method="get" action="/tools/generate" id="gen">

@@ -51,6 +51,7 @@ services:
       BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
       # Pre-fills rua= in the record generator, e.g. dmarc@reports.yourcompany.com
       DMARC_RUA_ADDRESS: ${DMARC_RUA_ADDRESS:-}
+      TLSRPT_RUA_ADDRESS: ${TLSRPT_RUA_ADDRESS:-}
       # Optional DNS servers for the record checker (comma separated). Default: Docker's resolver.
       DNS_RESOLVERS: ${DNS_RESOLVERS:-}
     ports:

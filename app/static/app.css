@@ -33,6 +33,22 @@
     --chip: #24262a;
   }
 }
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0f1012;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --line: #2c2d30;
+    --grid: #262729;
+    --accent: #519ced;
+    --pass: #0aac23;
+    --fail: #dc3c3d;
+    --warn-ink: #f2b544;
+    --good-ink: #4cc764;
+    --bad-ink: #f07a7a;
+    --chip: #24262a;
+  }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--page); color: var(--ink);
@@ -124,3 +140,15 @@ button.copy { font-size: 12px; padding: 2px 8px; }
 header.top nav { overflow-x: auto; min-width: 0; flex: 1 1 auto; scrollbar-width: none; }
 header.top nav a { white-space: nowrap; }
 #hint-list code { overflow-wrap: anywhere; }
+
+.theme-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line); color: var(--ink-2); padding: 4px 10px; flex: none; }
+.theme-toggle:hover { color: var(--ink); background: var(--chip); }
+.theme-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; display: none; }
+.theme-toggle[data-mode="auto"] .i-auto, .theme-toggle[data-mode="light"] .i-light, .theme-toggle[data-mode="dark"] .i-dark { display: block; }
+.theme-toggle:not([data-mode]) .i-auto { display: block; }
+@media (max-width: 600px) { .theme-label { display: none; } }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.tabs a { padding: 8px 12px; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 550; }
+.tabs a:hover { text-decoration: none; color: var(--ink); }
+.grid2 { align-items: start; }

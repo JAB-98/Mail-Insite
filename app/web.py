@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import config, stats
 from .charts import volume_chart
+from . import tlsrpt_record
 from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
 from .db import SessionLocal, init_db
 from .ingest import get_or_create_domain, ingest_upload
@@ -298,7 +299,44 @@ def generate_page(request: Request):
     return render(request, "generate.html", v=values, record=build_record(values), tag_help=TAG_HELP)
 
 
+@app.get("/tools/tlsrpt/check", response_class=HTMLResponse)
+def tlsrpt_check_page(request: Request, domain: str = ""):
+    result = tlsrpt_record.check_domain(domain) if domain.strip() else None
+    gen_link = None
+    if result:
+        from urllib.parse import urlencode
+
+        q = {"domain": result.domain}
+        if result.parsed and result.parsed.tags.get("rua"):
+            q["rua"] = result.parsed.tags["rua"]
+        gen_link = "/tools/tlsrpt/generate?" + urlencode(q)
+    return render(request, "tlsrpt_check.html", domain=domain, result=result, gen_link=gen_link)
+
+
+@app.get("/tools/tlsrpt/generate", response_class=HTMLResponse)
+def tlsrpt_generate_page(request: Request, domain: str = "", rua: str = ""):
+    if not rua and config.TLSRPT_RUA_ADDRESS:
+        rua = tlsrpt_record.normalise_uri(config.TLSRPT_RUA_ADDRESS)
+    domain = normalise_domain(domain)
+    return render(request, "tlsrpt_generate.html", domain=domain, rua=rua,
+                  record=tlsrpt_record.build_record(rua))
+
+
 # ------------------------------------------------------------------ JSON API
+
+@app.get("/api/check-tlsrpt/{domain}")
+def api_check_tlsrpt(domain: str):
+    r = tlsrpt_record.check_domain(domain)
+    return {
+        "domain": r.domain,
+        "status": r.status,
+        "record_name": r.record_name,
+        "records": r.records,
+        "rua": r.parsed.uris if r.parsed else [],
+        "mta_sts": r.mta_sts,
+        "findings": [{"level": f.level, "message": f.message} for f in r.all_findings],
+        "error": r.error,
+    }
 
 @app.get("/api/check/{domain}")
 def api_check(domain: str):

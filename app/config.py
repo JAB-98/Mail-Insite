@@ -24,3 +24,5 @@ STORE_RAW_MESSAGES = os.environ.get("STORE_RAW_MESSAGES", "true").lower() in ("1
 
 # Address this monitor receives reports at; pre-filled as rua= in the record generator.
 DMARC_RUA_ADDRESS = os.environ.get("DMARC_RUA_ADDRESS", "")
+# Pre-filled rua= in the TLS-RPT generator.
+TLSRPT_RUA_ADDRESS = os.environ.get("TLSRPT_RUA_ADDRESS", "")
