@@ -47,8 +47,26 @@ Compose stack.
 
 ## Quick start
 
+### Run the published image (no build)
+
 ```bash
-git clone <this repo> dmarc-monitor && cd dmarc-monitor
+mkdir mail-insite && cd mail-insite
+curl -fsSLO https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/.env.example -o .env
+nano .env                         # set POSTGRES_PASSWORD; adjust host ports if needed
+docker compose up -d
+docker compose logs web | grep -A1 "setup code"
+```
+
+The image is `ghcr.io/jab-98/mail-insite` (amd64 and arm64), published by the
+*Publish image* workflow: `latest` from `main`, and `1.1.0` / `1.1` from version
+tags. Pin a release with `MAIL_INSITE_VERSION=1.1.0` in `.env`. Upgrade with
+`docker compose pull && docker compose up -d`.
+
+### Build from source
+
+```bash
+git clone https://github.com/JAB-98/Mail-Insite.git mail-insite && cd mail-insite
 cp .env.example .env              # set POSTGRES_PASSWORD; adjust host ports if needed
 make up                           # or: docker compose up -d --build
 make setup-code                   # or: docker compose logs web | grep -A1 "setup code"

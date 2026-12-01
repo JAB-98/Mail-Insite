@@ -1,0 +1,92 @@
+# Mail Insite (DMARC Monitor): ready-to-run stack using the published image.
+# Copy this file and .env.example (as .env) to a folder on your server, then:
+#   docker compose up -d
+#   docker compose logs web | grep -A1 "setup code"
+# and open http://<server>:8080 to run the setup wizard.
+# Upgrade:  docker compose pull && docker compose up -d
+#
+# Services
+#   db    - PostgreSQL: domains, customers, reports, settings
+#   smtp  - receive-only SMTP server with two mailboxes (DMARC and TLS-RPT),
+#           STARTTLS on 25 and implicit TLS on 465
+#   web   - dashboard, setup wizard, settings, record tools and JSON API on :8080;
+#           also answers Let's Encrypt HTTP-01 challenges on port 80
+#   cloudflared (optional, profile "cloudflare") - publishes the web app through
+#           a Cloudflare Tunnel, so no inbound web port is needed:
+#           TUNNEL_TOKEN=... docker compose --profile cloudflare up -d
+#           SMTP can't go through a tunnel: ports 25/465 must still be open.
+#
+name: mail-insite
+
+x-app: &app
+  image: ghcr.io/jab-98/mail-insite:${MAIL_INSITE_VERSION:-latest}
+  restart: unless-stopped
+  volumes:
+    - appdata:/data
+  depends_on:
+    db:
+      condition: service_healthy
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://dmarc:${POSTGRES_PASSWORD:-dmarc}@db:5432/dmarc
+  STORE_RAW_MESSAGES: ${STORE_RAW_MESSAGES:-true}
+  DNS_RESOLVERS: ${DNS_RESOLVERS:-}
+  SMTP_PUBLIC_PORT: ${SMTP_PUBLISH_PORT:-25}
+  SMTPS_PUBLIC_PORT: ${SMTPS_PUBLISH_PORT:-465}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dmarc
+      POSTGRES_USER: dmarc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dmarc}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dmarc -d dmarc"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  smtp:
+    <<: *app
+    command: ["python", "-m", "app.smtp_server"]
+    environment:
+      <<: *app-env
+      SMTP_PORT: "2525"
+      SMTPS_PORT: "4465"
+    ports:
+      - "${SMTP_PUBLISH_PORT:-25}:2525"     # SMTP + STARTTLS (where reports arrive)
+      - "${SMTPS_PUBLISH_PORT:-465}:4465"   # SMTPS, implicit TLS
+
+  web:
+    <<: *app
+    environment:
+      <<: *app-env
+    ports:
+      - "${WEB_PUBLISH_PORT:-8080}:8080"
+      # Let's Encrypt HTTP-01 challenge. If something else already uses port 80
+      # (e.g. a reverse proxy), remove this line and forward
+      # /.well-known/acme-challenge/ on your mail host name to web:8080 instead.
+      - "${ACME_HTTP_PORT:-80}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2024.12.2}
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  appdata:
