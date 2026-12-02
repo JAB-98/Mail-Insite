@@ -155,14 +155,18 @@ class Settings:
 
     def rule_on(self, rule: str) -> bool:
         on = {r.strip() for r in (self.alert_rules or "").split(",")}
-        return rule in on or (rule.startswith("dns_") and rule != "dns_change" and "dns" in on)
+        return (rule in on or (rule.startswith("dns_") and rule != "dns_change" and "dns" in on)
+                or (rule.startswith("dns_dmarc_") and "dns_dmarc" in on))
 
     def rule_channel(self, rule: str, channel: str) -> bool:
         """Is this alert type sent by "email" or as an Autotask "ticket"?"""
         skip = self.alert_email_skip if channel == "email" else self.alert_ticket_skip
         if rule == "dns":  # alerts from before the DNS split
             return True
-        return rule not in {r.strip() for r in (skip or "").split(",")}
+        skipped = {r.strip() for r in (skip or "").split(",")}
+        if rule.startswith("dns_dmarc_") and "dns_dmarc" in skipped:  # before the DMARC record split
+            return False
+        return rule not in skipped
 
     @property
     def mx_host(self) -> str:

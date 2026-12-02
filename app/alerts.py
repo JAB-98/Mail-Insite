@@ -34,7 +34,8 @@ GROUPS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ("no_reports", "Reports stopped arriving"),
     ]),
     ("dns", "DNS records", [
-        ("dns_dmarc", "DMARC record missing or not sending reports here"),
+        ("dns_dmarc_missing", "DMARC record missing"),
+        ("dns_dmarc_rua", "DMARC record not sending reports here"),
         ("dns_report", "Delegated reporting record missing"),
         ("dns_tlsrpt", "TLS-RPT record missing or wrong"),
         ("dns_spf", "SPF record missing or broken"),
@@ -55,11 +56,13 @@ RULE_GROUP = {key: g for g, _, rules in GROUPS for key, _ in rules}
 DOMAIN_GROUPS = [(g, label) for g, label, _ in GROUPS if g != "system"]
 DNS_RULES = [k for k, _ in GROUPS[1][2] if k != "dns_change"]
 # alert kinds from before the DNS rule was split; still shown and resolved
-LEGACY_KINDS = {"dns": "DNS problems"}
+LEGACY_KINDS = {"dns": "DNS problems", "dns_dmarc": "DMARC record missing or not sending reports here"}
+# old rule names that now stand for several types
+LEGACY_RULES = {"dns_dmarc": ("dns_dmarc_missing", "dns_dmarc_rua")}
 KIND_LABELS = {**RULES, **LEGACY_KINDS}
 
 
-def dns_rule(problem_key: str) -> str:
+def dns_rule(problem_key: str, problem: dict | None = None) -> str:
     """Which DNS alert type a dns_watch problem belongs to."""
     if problem_key.startswith("spf:"):
         return "dns_spf"
@@ -67,7 +70,9 @@ def dns_rule(problem_key: str) -> str:
         return "dns_dkim"
     name = problem_key.split(":", 1)[-1]
     if name.startswith("_dmarc."):
-        return "dns_dmarc"
+        status = (problem or {}).get("status")
+        missing = status == "missing" if status else "missing" in (problem or {}).get("text", "missing")
+        return "dns_dmarc_missing" if missing else "dns_dmarc_rua"
     if name.startswith("_smtp._tls."):
         return "dns_tlsrpt"
     return "dns_report"
@@ -134,7 +139,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
         for d in domains:
             snap = dns_watch.latest(db, d.id)
             for p in (snap.problems or []) if snap else []:
-                kind = dns_rule(p["key"])
+                kind = dns_rule(p["key"], p)
                 if s.rule_on(kind):
                     out.append(Candidate(f"dns:{d.name}:{p['key']}", kind, p.get("level", "warning"), p["text"],
                                          ("Publish: " + p["fix"]) if p.get("fix") else "", d))
@@ -295,6 +300,8 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
 def _switched_off(s: Settings, a: Alert) -> bool:
     if a.kind == "dns":
         return not any(s.rule_on(r) for r in DNS_RULES)
+    if a.kind in LEGACY_RULES:
+        return not any(s.rule_on(r) for r in LEGACY_RULES[a.kind])
     if not s.rule_on(a.kind):
         return True
     return a.domain is not None and not a.domain.alerts_on(RULE_GROUP.get(a.kind, "system"))

@@ -383,7 +383,7 @@ change, job failure) are sent once. Dismissing a condition mutes it for 7 days.
 | Group | Alert types |
 |---|---|
 | DMARC | low pass rate, a sending service failing, reports stopped arriving |
-| DNS records | DMARC record, delegated reporting record, TLS-RPT record, SPF, DKIM key, DNS record changes |
+| DNS records | DMARC record missing, DMARC record not sending reports here, delegated reporting record, TLS-RPT record, SPF, DKIM key, DNS record changes |
 | TLS-RPT | TLS delivery failures |
 | System | report import errors, background job errors, certificate expiry or renewal |
 

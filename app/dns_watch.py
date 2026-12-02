@@ -74,7 +74,7 @@ def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict,
             text = (f"{what} record missing at {r.name}" if r.status == dns_guide.MISSING
                     else f"{what} record at {r.name} doesn't send reports here")
             problems.append({"key": f"{r.rtype}:{r.name}", "level": "critical" if is_dmarc and r.status == dns_guide.MISSING else "warning",
-                             "text": text, "fix": r.value})
+                             "text": text, "fix": r.value, "status": r.status})
     spf = mail_records.check_spf(name, lookup)
     if not spf.error:
         if spf.status == "missing":
