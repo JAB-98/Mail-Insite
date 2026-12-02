@@ -224,10 +224,12 @@ def not_reporting(request: Request, db: Session = Depends(get_db)):
     rows.sort(key=lambda r: (order[r.state], -(r.days_silent or 0), r.domain.name))
     by_customer: dict = {}
     for r in rows:
-        c = by_customer.setdefault(r.domain.customer_id, {"customer": r.domain.customer, "total": 0, "silent": 0, "never": 0})
+        c = by_customer.setdefault(r.domain.customer_id, {"customer": r.domain.customer, "total": 0, "silent": 0, "never": 0,
+                                                            "rows": []})
         c["total"] += 1
         if r.state != "ok":
             c[r.state] += 1
+            c["rows"].append(r)
     cust_rows = sorted((c for c in by_customer.values() if c["silent"] or c["never"]),
                        key=lambda c: (-(c["silent"] + c["never"]) / c["total"], (c["customer"].name if c["customer"] else "~")))
     counts = {k: sum(1 for r in rows if r.state == k) for k in ("ok", "silent", "never")}

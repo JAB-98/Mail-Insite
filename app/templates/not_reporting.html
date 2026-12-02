@@ -35,18 +35,38 @@
 <div class="card">
   <h2>By customer</h2>
   <div class="tbl-wrap"><table class="nr-cust">
-    <thead><tr><th>Customer</th><th class="r">Domains</th><th class="r">Silent</th><th class="r">Never reported</th><th></th></tr></thead>
-    <tbody>
+    <thead><tr><th>Customer</th><th class="r">Domains</th><th class="r">Silent</th><th class="r">Never reported</th><th class="r"><span class="sr-only">Domains</span></th></tr></thead>
     {% for c in cust_rows %}
+    <tbody class="nr-group">
     <tr>
       <td>{% if c.customer %}<a href="/customers/{{ c.customer.id }}">{{ c.customer.name }}</a>{% else %}<span class="muted">No customer</span>{% endif %}</td>
       <td class="r">{{ c.total }}</td><td class="r">{{ c.silent }}</td><td class="r">{{ c.never }}</td>
-      <td class="r">{% if c.customer %}<a href="?customer={{ c.customer.id }}&days={{ days }}">Show domains</a>{% endif %}</td>
+      <td class="r"><button type="button" class="nr-toggle" aria-expanded="false" aria-controls="nr-c{{ loop.index }}">
+        {{ c.rows|length }} domain{{ 's' if c.rows|length != 1 }} <span class="chev" aria-hidden="true">▾</span></button></td>
     </tr>
-    {% endfor %}
+    <tr class="nr-detail" id="nr-c{{ loop.index }}" hidden>
+      <td colspan="5">
+        <ul class="nr-sub">
+        {% for r in c.rows %}
+          <li><a href="/domains/{{ r.domain.name }}">{{ r.domain.name }}</a>
+            {{ state(r) }}
+            <span class="muted">Last report {{ (r.last_report|local('%Y-%m-%d')) if r.last_report else 'never' }} · DMARC record: {{ record(r) }}</span>
+            <a href="/tools/check?domain={{ r.domain.name }}">Check record</a></li>
+        {% endfor %}
+        </ul>
+      </td>
+    </tr>
     </tbody>
+    {% endfor %}
   </table></div>
 </div>
+<script>
+document.querySelectorAll(".nr-toggle").forEach((b) => b.addEventListener("click", () => {
+  const row = document.getElementById(b.getAttribute("aria-controls"));
+  const open = b.getAttribute("aria-expanded") !== "true";
+  b.setAttribute("aria-expanded", open); row.hidden = !open;
+}));
+</script>
 {% endif %}
 <div class="card">
   <h2>{{ 'Domains' if show_all else 'Silent domains' }}{% if customer %} for {{ customer.name }}{% endif %} ({{ rows|length }})</h2>

@@ -44,6 +44,7 @@ def test_reporting_status_and_page(client, db):
     page = client.get("/not-reporting").text
     assert "silent.example" in page and "never.example" in page and "ok.example" not in page
     assert "Not sending reports here" in page and "By customer" in page and "Silent 6 days" in page
+    assert "Show domains" not in page and "nr-toggle" in page and "2 domains" in page
     assert "ok.example" in client.get("/not-reporting?show=all").text
     assert "silent.example" not in client.get("/not-reporting?days=14").text
     dash = client.get("/dashboard").text

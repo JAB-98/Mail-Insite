@@ -549,3 +549,12 @@ button.danger:hover { filter: brightness(.95); }
   .tiles.tiles-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .tiles.cr-tiles { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; }
 }
+.nr-toggle { padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+.nr-toggle .chev { display: inline-block; transition: transform .15s; }
+.nr-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.nr-detail > td { background: color-mix(in srgb, var(--ink) 3%, transparent); padding-top: 4px; }
+.nr-sub { list-style: none; margin: 0; padding: 0; }
+.nr-sub li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.nr-sub li:last-child { border-bottom: 0; }
+.nr-sub li > a:first-child { font-weight: 600; min-width: 180px; }
+@media print { .nr-detail { display: table-row !important; } .nr-toggle { display: none; } }
