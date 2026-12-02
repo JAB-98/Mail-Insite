@@ -4,8 +4,7 @@ from datetime import datetime, timedelta, timezone
 from conftest import configure
 from sqlalchemy import func, select
 
-from app.models import (Alert, DnsChange, DnsSnapshot, Domain, IncomingMessage, Record, Report, TlsPolicy,
-                        TlsReport)
+from app.models import Alert, DnsChange, DnsSnapshot, Domain, IncomingMessage, Record, Report, TlsPolicy, TlsReport
 
 NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
 
