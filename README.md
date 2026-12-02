@@ -7,20 +7,36 @@ Compose stack.
 
 For anyone with Reid for a name it costs $7 per company
 
-![Overview](docs/screenshot-overview.png)
+![Dashboard](docs/screenshot-dashboard.png)
 
-| Customer DNS setup | Setup wizard | Settings |
+| Domains | Domain detail | Not reporting |
 |---|---|---|
-| ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-setup.png) | ![](docs/screenshot-settings.png) |
+| ![](docs/screenshot-overview.png) | ![](docs/screenshot-domain.png) | ![](docs/screenshot-not-reporting.png) |
+
+| Client report | Global report | IT Glue domain check |
+|---|---|---|
+| ![](docs/screenshot-report-client.png) | ![](docs/screenshot-report-global.png) | ![](docs/screenshot-itglue-check.png) |
+
+| Dashboard, dark | Customer DNS setup | Alert settings |
+|---|---|---|
+| ![](docs/screenshot-dashboard-dark.png) | ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-alerts-settings.png) |
+
+<p><img src="docs/screenshot-phone.png" alt="Dashboard on a phone" width="260"> <img src="docs/screenshot-setup.png" alt="Setup wizard" width="520"></p>
 
 ## Features
 
+* **Dashboard**: DMARC, SPF, DKIM and TLS pass rates as glass-style daily line
+  charts over the chosen range (7 days to all time), one combined chart plus a
+  card per measure with its overall rate and trend, and a count of domains
+  sending reports. Filter by customer; hover or use the arrow keys for each
+  day's numbers, or open them as a table.
+* **Reports**: a client-friendly **email security report** per customer (grade
+  A to F, plain-language status for each domain, pass-rate chart, recommended
+  next steps, glossary) and a **global report** across every customer (grades,
+  pass rates, enforcement, silent domains, open alerts, CSV). Both print cleanly
+  or save as PDF.
 * **Not reporting**: domains and customers whose DMARC reports stopped or never
   started, with the likely cause from the last DNS check.
-* **Dashboard**: DMARC, SPF, DKIM and TLS pass rates as daily line charts
-  over the chosen range (7 days to all time), one combined chart plus a card per
-  measure with its overall rate and trend. Filter by customer; hover or use the
-  arrow keys for each day's numbers, or open them as a table.
 * **Built-in SMTP receiver** with two mailboxes on your mail domain
   (`dmarc@` and `tlsrpt@`, renamable); everything else is rejected and nothing
   is relayed. STARTTLS on port 25 and implicit TLS on port 465.
@@ -34,7 +50,7 @@ For anyone with Reid for a name it costs $7 per company
 * **Updates from the web**: Settings, Updates checks GitHub for a new version.
   On the Proxmox/LXC install, *Update now* installs it (and new versions can be
   installed automatically); the Docker page shows the pull command.
-* **Dashboards** per domain and per customer: DMARC pass rate, DKIM/SPF
+* **Domain and customer pages**: DMARC pass rate, DKIM/SPF
   alignment, sending sources, reporters, quarantine/reject counts, TLS session
   success, TLS failure types per MX, all over 7/30/90/365 days.
 * **Customers**: add customers with their domains, see their combined stats,
@@ -53,29 +69,38 @@ For anyone with Reid for a name it costs $7 per company
   "what to do" fix for each one that fails.
 * **DNS change tracking**: each domain's MX, SPF, DMARC, TLS-RPT, MTA-STS, BIMI
   and DKIM records are checked daily, with a history of every change.
-* **Alerts**: report import errors, failed background jobs, missing or wrong
-  records, DNS changes, low pass rate, a sender failing DMARC, TLS failures,
-  reports that stopped arriving and certificate problems. Delivered by **email**
-  (through your SMTP relay) and/or as **Autotask PSA tickets**, with a note on
-  the ticket when the alert clears.
+* **Alerts**: report import errors, failed background jobs, DNS problems (DMARC
+  record missing, DMARC record not sending reports here, delegated reporting,
+  TLS-RPT, SPF, DKIM), DNS changes, low pass rate, a sender failing DMARC, TLS
+  failures, reports that stopped arriving, certificate problems and IT Glue
+  domains out of step. Each type has its own On, Email and Ticket switch, and
+  DMARC, DNS and TLS-RPT alerts can be turned off per customer or domain.
+  Delivered by **email** (through your SMTP relay) and/or as **Autotask PSA
+  tickets**, with a note on the ticket when the alert clears.
 * **Users and roles**: local accounts and **SAML 2.0 single sign-on** (Entra ID,
   Okta, Google Workspace, JumpCloud, Authentik…). Roles are viewer, editor and
   admin, set by hand or mapped from IdP groups. Any user can be limited to
   chosen customers.
-* **IT Glue import**: pick organisations from a searchable list, review the
-  domains from each one's Domain Tracker, and import them as customers. Re-sync
-  later to pick up new domains.
+* **IT Glue**: pick organisations from a searchable list, review the domains
+  from each one's Domain Tracker, and import them as customers. A daily **domain
+  check** lists domains new in IT Glue or no longer there, to add, remove or
+  ignore (ignore lists per customer and global, with wildcards).
+* **Relay mode**: failures from your own relays, gateways and forwarders are
+  left out of pass rates and alerts, and shown separately.
+* **Delete a domain** with all of its data (admins, confirmed by typing the
+  domain name).
 * **Cloudflare DNS**: when a domain's name servers are on Cloudflare, publish
   the missing or outdated records (customer and mail server) in one click after
   a preview. Existing DMARC policies and report destinations are kept.
 * **Cloudflare Tunnel**: paste a tunnel token in the setup wizard or Settings
   and the app runs the connector itself (cloudflared is bundled), so the web app
   is published without opening a web port. Let's Encrypt can validate through Cloudflare DNS.
-* **First-run setup wizard**, **Settings** page (everything editable, DMARC and
-  TLS-RPT can each be switched off), API token.
+* **First-run setup wizard**, **Settings** page in tabs (everything editable,
+  DMARC and TLS-RPT can each be switched off, time zone), API token.
 * **Branding**: name, logo, accent colour, copyright holder and footer text.
   Version, commit and build date in the footer and on the About page.
-* Light, dark and automatic themes. JSON API.
+* Sidebar layout made for widescreen (16:9) monitors, slide-out menu on phones.
+  Light, dark and automatic themes. JSON API.
 
 ## Quick start
 
@@ -377,6 +402,28 @@ curl -fsSL https://raw.githubusercontent.com/JAB-98/Mail-Insite/main/deploy/lxc/
 ```
 
 **Docker.** Run `docker compose pull && docker compose up -d` on the Docker host.
+
+## Reports
+
+**Reports** in the menu lists every customer with its grade. Pick a range
+(7 days to all time), then:
+
+* **Client report** (one per customer): written for the customer, not for
+  engineers. A grade from A to F (60% the share of email passing DMARC, 40% the
+  share of domains at quarantine or reject), the number of emails checked, how
+  many passed, how many domains are protected, secure delivery (TLS), a
+  pass-rate chart, each domain's status in plain words (Protected, Monitoring
+  only, At risk, No data), recommended next steps and a short glossary. Use
+  *Print or save as PDF* to send it.
+* **Global report**: every customer side by side with grade, domains,
+  enforcement, messages, DMARC/SPF/DKIM/TLS rates, domains not reporting and
+  open alerts, plus the combined pass-rate chart. *Download CSV* exports the
+  table.
+
+**Not reporting** (in the menu) lists DMARC-monitored domains whose reports
+stopped (no report for a chosen number of days, default the alert setting) or
+never started, with a by-customer summary and what the last DNS check found for
+the DMARC record.
 
 ## Alerts
 
