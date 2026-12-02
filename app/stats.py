@@ -500,3 +500,49 @@ def tls_policy_types(db: Session, domain_id: int) -> list[str]:
         .where(TlsPolicy.domain_id == domain_id, TlsReport.date_begin == latest)
     )
     return sorted(db.scalars(q))
+
+
+# ------------------------------------------------------------------ domains not sending DMARC reports
+
+@dataclass
+class ReportingRow:
+    domain: Domain
+    last_report: datetime | None  # end of the newest report window
+    reports_30d: int
+    days_silent: int | None  # None = never reported
+    state: str  # ok | silent | never
+    record: str  # DMARC record from the last DNS check: ok | missing | elsewhere | unknown
+
+
+def reporting_status(db: Session, s, now: datetime | None = None, scope: list[int] | None = None,
+                     silent_days: int | None = None) -> list[ReportingRow]:
+    """Every domain with DMARC monitoring on, and whether its reports are still arriving."""
+    from . import dns_watch
+
+    now = now or datetime.now(timezone.utc)
+    silent_days = silent_days or s.alert_no_report_days or 3
+    q = select(Report.domain_id, func.max(Report.date_end),
+               func.sum(case((Report.date_end >= now - timedelta(days=30), 1), else_=0))).group_by(Report.domain_id)
+    last = {did: (end, int(n or 0)) for did, end, n in db.execute(q)}
+    doms = select(Domain).order_by(Domain.name)
+    if scope is not None:
+        doms = doms.where(Domain.id.in_(scope or [-1]))
+    out = []
+    for d in db.scalars(doms):
+        if not d.monitors("dmarc", s):
+            continue
+        end, n = last.get(d.id, (None, 0))
+        if end is not None and end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        days = None if end is None else max(0, (now - end).days)
+        state = "never" if end is None else ("silent" if now - end > timedelta(days=silent_days) else "ok")
+        record = "unknown"
+        snap = dns_watch.latest(db, d.id)
+        if snap is not None:
+            record = "ok"
+            for p in snap.problems or []:
+                if p.get("key", "").split(":", 1)[-1].startswith("_dmarc."):
+                    missing = p.get("status") == "missing" if p.get("status") else "missing" in p.get("text", "")
+                    record = "missing" if missing else "elsewhere"
+        out.append(ReportingRow(d, end, n, days, state, record))
+    return out

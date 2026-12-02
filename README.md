@@ -15,6 +15,8 @@ For anyone with Reid for a name it costs $7 per company
 
 ## Features
 
+* **Not reporting**: domains and customers whose DMARC reports stopped or never
+  started, with the likely cause from the last DNS check.
 * **Dashboard**: DMARC, SPF, DKIM and TLS pass rates as daily line charts
   over the chosen range (7 days to all time), one combined chart plus a card per
   measure with its overall rate and trend. Filter by customer; hover or use the

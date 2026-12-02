@@ -489,3 +489,14 @@ i.key { display: inline-block; width: 16px; height: 3px; border-radius: 2px; bac
 }
 fieldset.alert-groups { border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 10px; padding: 8px 14px 4px; margin: 0; }
 fieldset.alert-groups legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+
+/* Not reporting page */
+.nr-filter { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.nr-filter > label:not(.check) { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
+.nr-filter select { width: auto; margin: 0; }
+.nr-filter .check { margin: 0; }
+.nowrap { white-space: nowrap; }
+.reporting-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 14px 20px; margin-bottom: 16px; }
+.reporting-strip b { font-size: 20px; letter-spacing: -0.02em; }
+.reporting-strip .grow { flex: 1; }
+@media (max-width: 640px) { .nr-filter > label:not(.check) { width: 100%; justify-content: space-between; } }

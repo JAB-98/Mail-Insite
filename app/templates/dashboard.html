@@ -60,6 +60,16 @@
   {% endif %}
 </div>
 {{ relayed_note(relayed) }}
+{% if reporting and reporting.total %}
+<div class="glass reporting-strip">
+  <span><b>{{ reporting.ok|num }}</b> of {{ reporting.total|num }} domains sending DMARC reports</span>
+  {% if reporting.silent %}<span class="pill warn status">! {{ reporting.silent }} silent</span>{% endif %}
+  {% if reporting.never %}<span class="pill bad status">✕ {{ reporting.never }} never reported</span>{% endif %}
+  {% if not reporting.silent and not reporting.never %}<span class="pill good status">✓ All reporting</span>{% endif %}
+  <span class="grow"></span>
+  <a href="/not-reporting{{ ('?customer=' ~ customer.id) if customer }}">Not reporting</a>
+</div>
+{% endif %}
 {% if combined %}
 <div class="glass hero">
   <div class="glass-head"><h2>Pass rates over time</h2>{{ legend(combined.series) }}</div>

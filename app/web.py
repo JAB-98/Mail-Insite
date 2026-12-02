@@ -190,6 +190,51 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         request, "dashboard.html", range=rkey, customers=customers, customer=customer,
         combined=rate_chart(points, keys), metrics=metrics, points=points, keys=keys,
         relayed=stats.relayed_totals(db, since, ids),
+        reporting=_reporting_counts(stats.reporting_status(db, s, scope=ids)) if s.dmarc_enabled else None,
+    )
+
+
+def _reporting_counts(rows) -> dict:
+    return {"total": len(rows), "ok": sum(1 for r in rows if r.state == "ok"),
+            "silent": sum(1 for r in rows if r.state == "silent"), "never": sum(1 for r in rows if r.state == "never")}
+
+
+@app.get("/not-reporting", response_class=HTMLResponse)
+def not_reporting(request: Request, db: Session = Depends(get_db)):
+    """Domains (and customers) whose DMARC reports have stopped arriving or never started."""
+    s = request.state.settings
+    qp = request.query_params
+    scope = access.domain_scope(request, db)
+    cust_scope = access.customer_scope(request)
+    days = qp.get("days", "")
+    days = min(max(int(days), 1), 90) if days.isdigit() else (s.alert_no_report_days or 3)
+    rows = stats.reporting_status(db, s, scope=scope, silent_days=days)
+    customers = list(db.scalars(select(Customer).order_by(Customer.name)))
+    if cust_scope is not None:
+        customers = [c for c in customers if c.id in cust_scope]
+    customer = None
+    cid = qp.get("customer", "")
+    if cid.isdigit():
+        customer = next((c for c in customers if c.id == int(cid)), None)
+    if customer is not None:
+        rows = [r for r in rows if r.domain.customer_id == customer.id]
+    show_all = qp.get("show") == "all"
+    order = {"never": 0, "silent": 1, "ok": 2}
+    rows.sort(key=lambda r: (order[r.state], -(r.days_silent or 0), r.domain.name))
+    by_customer: dict = {}
+    for r in rows:
+        c = by_customer.setdefault(r.domain.customer_id, {"customer": r.domain.customer, "total": 0, "silent": 0, "never": 0})
+        c["total"] += 1
+        if r.state != "ok":
+            c[r.state] += 1
+    cust_rows = sorted((c for c in by_customer.values() if c["silent"] or c["never"]),
+                       key=lambda c: (-(c["silent"] + c["never"]) / c["total"], (c["customer"].name if c["customer"] else "~")))
+    counts = {k: sum(1 for r in rows if r.state == k) for k in ("ok", "silent", "never")}
+    return render(
+        request, "not_reporting.html", rows=rows if show_all else [r for r in rows if r.state != "ok"],
+        counts=counts, total=len(rows), cust_rows=cust_rows, customers=customers, customer=customer,
+        days=days, show_all=show_all,
+        customers_affected=sum(1 for c in cust_rows if c["customer"] is not None),
     )
 
 

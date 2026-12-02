@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Not reporting · {{ s.app_name }}{% endblock %}
+{% macro state(r) -%}
+{% if r.state == 'never' %}<span class="pill bad status">✕ Never reported</span>{% elif r.state == 'silent' %}<span class="pill warn status">! Silent {{ r.days_silent }} day{{ 's' if r.days_silent != 1 }}</span>{% else %}<span class="pill good status">✓ Reporting</span>{% endif %}
+{%- endmacro %}
+{% macro record(r) -%}
+{% if r.record == 'missing' %}<span class="bad">Missing</span>{% elif r.record == 'elsewhere' %}<span class="warn">Not sending reports here</span>{% elif r.record == 'ok' %}Points here{% else %}<span class="muted">Not checked yet</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head"><div><h1>Not reporting</h1>
+  <div class="sub">Domains with DMARC monitoring on whose aggregate reports have stopped, or never started. Reports usually arrive every day; a domain is silent after {{ days }} day{{ 's' if days != 1 }} without one.</div></div>
+</div>
+<div class="filters">
+  <form method="get" class="cust-filter nr-filter">
+    <label>Silent after
+      <select name="days" onchange="this.form.submit()">{% for d in [1, 2, 3, 5, 7, 14, 30] %}<option value="{{ d }}" {{ 'selected' if d == days }}>{{ d }} day{{ 's' if d != 1 }}</option>{% endfor %}{% if days not in [1, 2, 3, 5, 7, 14, 30] %}<option value="{{ days }}" selected>{{ days }} days</option>{% endif %}</select></label>
+    {% if customers %}
+    <label>Customer
+      <select name="customer" onchange="this.form.submit()">
+        <option value="">All customers</option>
+        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if customer and customer.id == c.id }}>{{ c.name }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <label class="check"><input type="checkbox" name="show" value="all" {{ 'checked' if show_all }} onchange="this.form.submit()"> <span>Show reporting domains too</span></label>
+    <noscript><button>Show</button></noscript>
+  </form>
+</div>
+<div class="tiles">
+  <div class="tile"><div class="k">Reporting</div><div class="v">{{ counts.ok|num }}</div><div class="n">of {{ total|num }} monitored domains</div></div>
+  <div class="tile"><div class="k">Silent</div><div class="v {{ 'warn' if counts.silent }}">{{ counts.silent|num }}</div><div class="n">no report for {{ days }}+ days</div></div>
+  <div class="tile"><div class="k">Never reported</div><div class="v {{ 'bad' if counts.never }}">{{ counts.never|num }}</div><div class="n">no report on record</div></div>
+  <div class="tile"><div class="k">Customers affected</div><div class="v">{{ customers_affected|num }}</div><div class="n">with a silent domain</div></div>
+</div>
+{% if cust_rows and not customer %}
+<div class="card">
+  <h2>By customer</h2>
+  <div class="tbl-wrap"><table class="nr-cust">
+    <thead><tr><th>Customer</th><th class="r">Domains</th><th class="r">Silent</th><th class="r">Never reported</th><th></th></tr></thead>
+    <tbody>
+    {% for c in cust_rows %}
+    <tr>
+      <td>{% if c.customer %}<a href="/customers/{{ c.customer.id }}">{{ c.customer.name }}</a>{% else %}<span class="muted">No customer</span>{% endif %}</td>
+      <td class="r">{{ c.total }}</td><td class="r">{{ c.silent }}</td><td class="r">{{ c.never }}</td>
+      <td class="r">{% if c.customer %}<a href="?customer={{ c.customer.id }}&days={{ days }}">Show domains</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+<div class="card">
+  <h2>{{ 'Domains' if show_all else 'Silent domains' }}{% if customer %} for {{ customer.name }}{% endif %} ({{ rows|length }})</h2>
+  {% if rows %}
+  <div class="tbl-wrap"><table class="nr-table">
+    <thead><tr><th>Domain</th><th>Status</th><th>Last report</th><th class="r">Reports, 30 days</th><th>DMARC record</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td><a href="/domains/{{ r.domain.name }}">{{ r.domain.name }}</a>{% if r.domain.customer and not customer %}<div class="muted" style="font-size:12px">{{ r.domain.customer.name }}</div>{% endif %}</td>
+      <td>{{ state(r) }}</td>
+      <td>{{ (r.last_report|local('%Y-%m-%d')) if r.last_report else '—' }}</td>
+      <td class="r">{{ r.reports_30d|num }}</td>
+      <td>{{ record(r) }}</td>
+      <td class="r nowrap">{% if r.state != 'ok' %}<a href="/tools/check?domain={{ r.domain.name }}">Check record</a>{% if r.domain.customer %} · <a href="/customers/{{ r.domain.customer.id }}/dns">DNS setup</a>{% endif %}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty">Every monitored domain{% if customer %} for {{ customer.name }}{% endif %} has sent a report in the last {{ days }} day{{ 's' if days != 1 }}.</div>
+  {% endif %}
+  <p class="muted" style="margin-bottom:0;font-size:13px">Common causes: the DMARC record was removed or its <code>rua=</code> no longer points here, the delegated reporting record is missing, or the domain stopped sending mail. "Reports stopped arriving" alerts use the same rule (Settings, Alerts).</p>
+</div>
+{% endblock %}
