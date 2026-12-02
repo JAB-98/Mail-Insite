@@ -17,9 +17,9 @@ For anyone with Reid for a name it costs $7 per company
 |---|---|---|
 | ![](docs/screenshot-report-client.png) | ![](docs/screenshot-report-global.png) | ![](docs/screenshot-itglue-check.png) |
 
-| Dashboard, dark | Customer DNS setup | Alert settings |
-|---|---|---|
-| ![](docs/screenshot-dashboard-dark.png) | ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-alerts-settings.png) |
+| Dashboard, dark | Customer DNS setup | Alert settings | SPF generator |
+|---|---|---|---|
+| ![](docs/screenshot-dashboard-dark.png) | ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-alerts-settings.png) | ![](docs/screenshot-generate-spf.png) |
 
 <p><img src="docs/screenshot-phone.png" alt="Dashboard on a phone" width="260"> <img src="docs/screenshot-setup.png" alt="Setup wizard" width="520"></p>
 
