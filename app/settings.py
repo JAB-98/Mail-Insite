@@ -70,6 +70,10 @@ class Settings:
     # Integrations
     itglue_api_key: str = ""
     itglue_region: str = "us"  # us | eu | au
+    itglue_ignore: str = ""  # domains or wildcards never offered by the IT Glue check (one per line)
+    itglue_check_hours: int = 24  # 0 = only when someone presses "Check now"
+    itglue_check_result: str = ""  # JSON from app/itglue_check.py
+    jobs_last_itglue: str = ""
     cloudflare_api_token: str = ""  # default token for customer zones
     cloudflare_zone_token: str = ""  # token for your own zone (the mail domain): delegated reporting, MX, A
     # Built-in Cloudflare Tunnel connector
@@ -155,6 +159,8 @@ class Settings:
 
     def rule_on(self, rule: str) -> bool:
         on = {r.strip() for r in (self.alert_rules or "").split(",")}
+        if rule in RULES_ON_UNLESS_OFF:  # added later: on for existing installs too, "!rule" turns it off
+            return f"!{rule}" not in on
         return (rule in on or (rule.startswith("dns_") and rule != "dns_change" and "dns" in on)
                 or (rule.startswith("dns_dmarc_") and "dns_dmarc" in on))
 
@@ -240,6 +246,9 @@ def load(db: Session, use_cache: bool = True) -> Settings:
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+RULES_ON_UNLESS_OFF = {"itglue"}
 
 
 def save(db: Session, **values) -> None:

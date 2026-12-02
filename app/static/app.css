@@ -500,3 +500,12 @@ fieldset.alert-groups legend { padding: 0 6px; font-size: 13px; font-weight: 600
 .reporting-strip b { font-size: 20px; letter-spacing: -0.02em; }
 .reporting-strip .grow { flex: 1; }
 @media (max-width: 640px) { .nr-filter > label:not(.check) { width: 100%; justify-content: space-between; } }
+
+/* IT Glue domain check */
+.itg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 8px; }
+.itg-head h2 { margin: 0; }
+.itg-list h3 { margin: 4px 0 8px; font-size: 14px; }
+.itg-list .check { display: flex; margin-bottom: 8px; }
+.itg-list .check small { display: block; }
+.itg-list .actions { margin-top: 10px; }
+.itg-ignore { margin-top: 12px; }

@@ -282,7 +282,7 @@ def test_settings_alert_sections_and_test_buttons(client, db, monkeypatch):
                                               "alert_pass_threshold": "95", "dns_check_hours": "12"}, follow_redirects=False)
     assert r.status_code == 303
     s = app_settings.load(db, use_cache=False)
-    assert s.alerts_enabled and s.alert_rules == "pass,dns_spf" and s.alert_pass_threshold == 95 and s.dns_check_hours == 12
+    assert s.alerts_enabled and s.alert_rules == "pass,dns_spf,!itglue" and s.alert_pass_threshold == 95 and s.dns_check_hours == 12
 
     r = client.post("/settings/email", data={"alert_email_enabled": "on", "alert_email_to": "not-an-address"})
     assert r.status_code == 400 and "Not an email address" in r.text

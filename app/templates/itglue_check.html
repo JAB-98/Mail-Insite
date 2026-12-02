@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}IT Glue domain check · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/customers">Customers</a></div><h1>IT Glue domain check</h1>
+  <div class="sub">Compares the Domain Tracker of each customer imported from IT Glue with its domains here.
+    {% if s.itglue_check_hours %}Runs every {{ s.itglue_check_hours }} hours.{% else %}Automatic checks are off.{% endif %}
+    {% if res.checked_at %}Last checked {{ res.checked_at|local }}.{% endif %}</div></div>
+  <div class="actions"><form method="post" action="/integrations/itglue/check/run"><button class="primary">Check now</button></form></div>
+</div>
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
+{% if res.error %}<div class="alert bad" role="alert">The last check failed: {{ res.error }}{% if me and me.has_role('admin') %} <a href="/settings?tab=integrations#integrations">Integration settings</a>{% endif %}</div>{% endif %}
+{% if not linked %}
+<div class="card"><div class="empty">No customers are linked to IT Glue yet. <a href="/integrations/itglue">Import customers from IT Glue</a> first.</div></div>
+{% elif not res.checked_at %}
+<div class="card"><div class="empty">Not checked yet. Press Check now.</div></div>
+{% else %}
+<div class="tiles">
+  <div class="tile"><div class="k">Linked customers</div><div class="v">{{ rows|length }}</div><div class="n">checked against IT Glue</div></div>
+  <div class="tile"><div class="k">New in IT Glue</div><div class="v">{{ rows|map(attribute='new')|map('length')|sum }}</div><div class="n">not assigned here yet</div></div>
+  <div class="tile"><div class="k">Missing from IT Glue</div><div class="v">{{ rows|map(attribute='missing')|map('length')|sum }}</div><div class="n">here, but not in IT Glue</div></div>
+  <div class="tile"><div class="k">Ignored</div><div class="v">{{ rows|sum(attribute='ignored') }}</div><div class="n">matched an ignore list</div></div>
+</div>
+{% if not open_rows %}
+<div class="card"><div class="empty">Every linked customer matches IT Glue.</div></div>
+{% endif %}
+{% for c in open_rows %}
+<div class="card itg-cust" id="c{{ c.id }}">
+  <div class="itg-head"><h2><a href="/customers/{{ c.id }}">{{ c.name }}</a></h2>
+    <span class="muted">{{ c.itglue }} in IT Glue · {{ c.here }} here{% if c.ignored %} · {{ c.ignored }} ignored{% endif %}</span></div>
+  <div class="grid2">
+    {% if c.new %}
+    <form method="post" action="/integrations/itglue/check/{{ c.id }}" class="itg-list">
+      <h3>New in IT Glue ({{ c.new|length }})</h3>
+      {% for n in c.new %}
+      <label class="check"><input type="checkbox" name="domains" value="{{ n.domain }}" checked> <span>{{ n.domain }}
+        {% if n.owner %}<small class="warn">Currently with {{ n.owner }}; adding moves it.</small>{% else %}<small>Not monitored here yet</small>{% endif %}</span></label>
+      {% endfor %}
+      <div class="actions" style="justify-content:flex-start"><button class="primary" name="action" value="add">Add to {{ c.name }}</button><button name="action" value="ignore">Ignore</button></div>
+    </form>
+    {% endif %}
+    {% if c.missing %}
+    <form method="post" action="/integrations/itglue/check/{{ c.id }}" class="itg-list">
+      <h3>Not in IT Glue any more ({{ c.missing|length }})</h3>
+      {% for d in c.missing %}
+      <label class="check"><input type="checkbox" name="domains" value="{{ d }}" checked> <span><a href="/domains/{{ d }}">{{ d }}</a><small>Assigned to {{ c.name }} here</small></span></label>
+      {% endfor %}
+      <div class="actions" style="justify-content:flex-start"><button name="action" value="remove" onclick="return confirm('Remove the ticked domains from {{ c.name|e }}? Their report history is kept.')">Remove from {{ c.name }}</button><button name="action" value="ignore">Ignore</button></div>
+    </form>
+    {% endif %}
+  </div>
+  <details class="itg-ignore"><summary>Ignore list for {{ c.name }}{% if custs[c.id].itglue_ignore %} ({{ custs[c.id].itglue_ignore.splitlines()|length }}){% endif %}</summary>
+    <form method="post" action="/integrations/itglue/ignore/{{ c.id }}" class="stack" style="margin-top:10px">
+      <label>One domain or wildcard per line<textarea name="ignore" rows="3">{{ custs[c.id].itglue_ignore or '' }}</textarea></label>
+      <div><button>Save ignore list</button></div>
+    </form>
+  </details>
+</div>
+{% endfor %}
+{% endif %}
+<div class="card">
+  <h2>Ignored for every customer</h2>
+  {% if global_ignore %}<p style="margin-top:0">{% for p in global_ignore %}<code>{{ p }}</code>{{ ' ' }}{% endfor %}</p>{% else %}<p class="muted" style="margin-top:0">Nothing yet.</p>{% endif %}
+  <p class="muted" style="margin-bottom:0;font-size:13px">{% if me and me.has_role('admin') %}Edit this list in <a href="/settings?tab=integrations#integrations">Settings, Integrations</a>.{% else %}An admin can edit this list in Settings, Integrations.{% endif %} Turn the alert for this check on or off in Settings, Alerts ("IT Glue domains out of step with a customer").</p>
+</div>
+{% endblock %}

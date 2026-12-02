@@ -147,9 +147,10 @@ def edit_customer(
     alerts_dmarc: str = Form(""),
     alerts_dns: str = Form(""),
     alerts_tls: str = Form(""),
+    itglue_ignore: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
-    from . import relays
+    from . import itglue_check, relays
     from .alerts import DOMAIN_GROUPS
 
     cust = _customer_or_404(db, cid, request)
@@ -161,6 +162,8 @@ def edit_customer(
     cust.dmarc_on, cust.tlsrpt_on = dmarc_on == "on", tlsrpt_on == "on"
     picked = {"dmarc": alerts_dmarc, "dns": alerts_dns, "tls": alerts_tls}
     cust.alerts_off = ",".join(g for g, _ in DOMAIN_GROUPS if picked.get(g) != "on") or None
+    if itglue_ignore is not None:
+        cust.itglue_ignore = "\n".join(itglue_check.patterns(itglue_ignore))[:5000] or None
     cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
     if cloudflare_api_token.strip():
         cust.cloudflare_api_token = cloudflare_api_token.strip()

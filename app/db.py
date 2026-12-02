@@ -58,6 +58,7 @@ _NEW_COLUMNS = [
     ("users", "session_version", "INTEGER NOT NULL DEFAULT 0"),
     ("customers", "alerts_off", "VARCHAR(100)"),
     ("domains", "alert_overrides", "VARCHAR(100)"),
+    ("customers", "itglue_ignore", "TEXT"),
 ]
 
 

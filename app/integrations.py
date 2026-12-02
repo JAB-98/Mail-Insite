@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -135,6 +135,74 @@ def itglue_sync(cid: int, request: Request, db: Session = Depends(get_db)):
     if skipped:
         msg += f" Left with their current customer: {', '.join(skipped[:10])}."
     return RedirectResponse(f"/customers/{cid}/dns?msg={msg}", status_code=303)
+
+
+@router.get("/integrations/itglue/check", response_class=HTMLResponse)
+def itglue_check_page(request: Request, db: Session = Depends(get_db)):
+    from . import itglue_check
+
+    s = request.state.settings
+    res = itglue_check.load(s)
+    custs = {c.id: c for c in db.scalars(select(Customer).where(Customer.itglue_org_id.is_not(None)))}
+    rows = [c for c in res["customers"] if c["id"] in custs]
+    return render(request, "itglue_check.html", res=res, rows=rows, open_rows=[c for c in rows if c["new"] or c["missing"]],
+                  custs=custs, linked=len(custs), global_ignore=itglue_check.patterns(s.itglue_ignore),
+                  msg=request.query_params.get("msg"))
+
+
+@router.post("/integrations/itglue/check/run")
+def itglue_check_run(request: Request, db: Session = Depends(get_db)):
+    from . import itglue_check
+
+    s = app_settings.load(db, use_cache=False)
+    res = itglue_check.run(db, s, transport=ITGLUE_TRANSPORT)
+    app_settings.save(db, jobs_last_itglue=res.get("checked_at") or "")
+    msg = f"IT Glue: {res['error']}" if res.get("error") else \
+        f"Checked {len(res['customers'])} linked customer{'s' if len(res['customers']) != 1 else ''}: {len(itglue_check.open_items(res))} with changes."
+    return RedirectResponse(f"/integrations/itglue/check?msg={msg}", status_code=303)
+
+
+@router.post("/integrations/itglue/check/{cid}")
+async def itglue_check_act(cid: int, request: Request, db: Session = Depends(get_db)):
+    """Add, remove or ignore the ticked domains for one customer."""
+    from . import itglue_check
+
+    cust = db.get(Customer, cid)
+    if cust is None or not cust.itglue_org_id:
+        raise HTTPException(404)
+    form = await request.form()
+    action = form.get("action", "")
+    picked = _clean_domains(form.getlist("domains"))
+    if not picked:
+        return RedirectResponse(f"/integrations/itglue/check?msg=Tick at least one domain for {cust.name}.#c{cid}", status_code=303)
+    if action == "add":
+        for d in picked:
+            get_or_create_domain(db, d).customer_id = cust.id
+        msg = f"Added {len(picked)} domain{'s' if len(picked) != 1 else ''} to {cust.name}."
+    elif action == "remove":
+        for dom in db.scalars(select(Domain).where(Domain.name.in_(picked), Domain.customer_id == cust.id)):
+            dom.customer_id = None
+        msg = f"Removed {len(picked)} domain{'s' if len(picked) != 1 else ''} from {cust.name}. Their report history is kept."
+    elif action == "ignore":
+        cust.itglue_ignore = "\n".join(itglue_check.patterns(cust.itglue_ignore) + picked)[:5000]
+        msg = f"Ignoring {len(picked)} domain{'s' if len(picked) != 1 else ''} for {cust.name}."
+    else:
+        raise HTTPException(400)
+    db.commit()
+    itglue_check.forget(db, app_settings.load(db, use_cache=False), cid, set(picked))
+    return RedirectResponse(f"/integrations/itglue/check?msg={msg}", status_code=303)
+
+
+@router.post("/integrations/itglue/ignore/{cid}")
+def itglue_ignore_list(cid: int, request: Request, ignore: str = Form(""), db: Session = Depends(get_db)):
+    from . import itglue_check
+
+    cust = db.get(Customer, cid)
+    if cust is None:
+        raise HTTPException(404)
+    cust.itglue_ignore = "\n".join(itglue_check.patterns(ignore))[:5000] or None
+    db.commit()
+    return RedirectResponse(f"/integrations/itglue/check?msg=Ignore list for {cust.name} saved. It applies from the next check.", status_code=303)
 
 
 # ------------------------------------------------------------------ Cloudflare

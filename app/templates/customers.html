@@ -3,7 +3,7 @@
 {% block title %}Customers · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Customers</h1><div class="sub">Group domains by customer and get each customer's DNS set up.</div></div>
-  {% if s.itglue_api_key and me and me.all_customers and me.has_role('editor') %}<a class="button" href="/integrations/itglue">Import from IT Glue</a>{% endif %}</div>
+  {% if s.itglue_api_key and me and me.all_customers and me.has_role('editor') %}<a class="button" href="/integrations/itglue/check">IT Glue domain check</a> <a class="button" href="/integrations/itglue">Import from IT Glue</a>{% endif %}</div>
 {% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
 <div class="grid2">
   <div class="card">

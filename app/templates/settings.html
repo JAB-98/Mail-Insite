@@ -151,6 +151,10 @@
           {% for k, v in [('us', 'United States (api.itglue.com)'), ('eu', 'Europe (api.eu.itglue.com)'), ('au', 'Australia (api.au.itglue.com)')] %}<option value="{{ k }}" {{ 'selected' if s.itglue_region == k }}>{{ v }}</option>{% endfor %}
         </select></label>
       {% if s.itglue_api_key %}<label class="check"><input type="checkbox" name="clear_itglue"> <span>Remove the saved key</span></label>{% endif %}
+      <label>Check linked customers for new or missing domains every (hours) <small>Compares each imported customer's Domain Tracker with its domains here. 0 checks only when you press Check now.</small>
+        <input type="number" name="itglue_check_hours" value="{{ s.itglue_check_hours }}" min="0" max="168"></label>
+      <label>Ignore these domains in the IT Glue check <small>One per line. Wildcards work, for example <code>*.onmicrosoft.com</code>. Applies to every customer; each customer also has its own list.</small>
+        <textarea name="itglue_ignore" rows="3" placeholder="*.onmicrosoft.com&#10;*.mail.protection.outlook.com">{{ s.itglue_ignore }}</textarea></label>
       <h3 style="margin:8px 0 0">Cloudflare</h3>
       {% set zone = s.mail_domain or 'your mail domain' %}
       <label>Your zone token ({{ zone }}) <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_zone_token')) if s.cloudflare_zone_token else 'Used only for records in your own zone: delegated reporting (' ~ ('<domain>._report._dmarc.' ~ zone) ~ ', which lets ' ~ zone ~ ' receive reports for customer domains), the mail server records, and the Let\'s Encrypt DNS check. Give it Zone, DNS, Edit on that one zone. Leave blank to use the customer default token.' }}</small>
@@ -160,7 +164,7 @@
         <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_api_token else '' }}"></label>
       {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the customer default token</span></label>{% endif %}
       <button class="primary">Save</button>
-      {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a></p>{% endif %}
+      {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a> · <a href="/integrations/itglue/check">Check for new or missing domains</a></p>{% endif %}
     </form>
   </div>
   <div>

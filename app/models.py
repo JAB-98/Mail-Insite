@@ -128,6 +128,7 @@ class Customer(Base):
     tlsrpt_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor TLS-RPT for its domains
     relay_sources: Mapped[str | None] = mapped_column(Text)  # this customer's relays (app/relays.py)
     alerts_off: Mapped[str | None] = mapped_column(String(100))  # alert groups switched off, e.g. "dns,tls"
+    itglue_ignore: Mapped[str | None] = mapped_column(Text)  # IT Glue check: domains/wildcards to skip
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")

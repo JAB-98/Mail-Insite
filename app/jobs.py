@@ -3,7 +3,8 @@
 Every minute the loop checks what is due:
 * DNS check of every domain, every `dns_check_hours` (default daily);
 * reverse-DNS/network look-ups for new sending IPs, every 15 minutes;
-* alert rules and notifications, every 15 minutes.
+* alert rules and notifications, every 15 minutes;
+* IT Glue domain check of linked customers, every `itglue_check_hours` (default daily).
 A failing job is logged and becomes a "Background job failed" alert.
 """
 from __future__ import annotations
@@ -17,7 +18,7 @@ from sqlalchemy import func, select
 from . import alerts, dns_watch, integrations, senders
 from . import db as dbmod
 from . import settings as app_settings
-from .models import Record, Report, SourceInfo
+from .models import Customer, Record, Report, SourceInfo
 
 log = logging.getLogger("dmarc.jobs")
 ALERT_EVERY = timedelta(minutes=15)
@@ -57,6 +58,19 @@ def enrich_senders(db, now=None, limit: int = 300) -> int:
     return len(ips)
 
 
+def run_itglue(db, s, now=None) -> dict:
+    from . import itglue_check
+
+    now = now or datetime.now(timezone.utc)
+    if not db.scalar(select(func.count()).select_from(Customer).where(Customer.itglue_org_id.is_not(None))):
+        app_settings.save(db, jobs_last_itglue=now.isoformat(timespec="seconds"))
+        return {}
+    res = itglue_check.run(db, s)
+    app_settings.save(db, jobs_last_itglue=now.isoformat(timespec="seconds"))
+    log.info("IT Glue check: %s customers with changes", len(itglue_check.open_items(res)))
+    return res
+
+
 def run_alerts(db, s, now=None) -> dict:
     now = now or datetime.now(timezone.utc)
     res = alerts.run(db, s, now)
@@ -92,6 +106,14 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 db.rollback()
                 log.exception("DNS check failed")
                 alerts.record_job_error("DNS check", f"{exc.__class__.__name__}: {exc}")
+        if s.itglue_api_key and (force == "itglue" or (force is None and (s.itglue_check_hours or 0) > 0
+                                                         and _due(s.jobs_last_itglue, timedelta(hours=s.itglue_check_hours), now))):
+            try:
+                run_itglue(db, s, now)
+            except Exception as exc:
+                db.rollback()
+                log.exception("IT Glue check failed")
+                alerts.record_job_error("IT Glue check", f"{exc.__class__.__name__}: {exc}")
         if force == "alerts" or (force is None and _due(s.jobs_last_alerts, ALERT_EVERY, now)):
             try:
                 enrich_senders(db, now)

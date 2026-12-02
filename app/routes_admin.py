@@ -246,7 +246,8 @@ def _clean_alerts(form) -> tuple[dict, list[str]]:
     errors: list[str] = []
     values = {
         "alerts_enabled": form.get("alerts_enabled") == "on",
-        "alert_rules": ",".join(r for r in RULES if form.get(f"rule_{r}") == "on"),
+        "alert_rules": ",".join((r if form.get(f"rule_{r}") == "on" else f"!{r}") for r in RULES
+                                if form.get(f"rule_{r}") == "on" or r in app_settings.RULES_ON_UNLESS_OFF),
         "alert_email_skip": ",".join(r for r in RULES if form.get(f"email_{r}") != "on"),
         "alert_ticket_skip": ",".join(r for r in RULES if form.get(f"ticket_{r}") != "on"),
         "alert_pass_threshold": _int(form, "alert_pass_threshold", 90, 1, 100, "Pass-rate threshold", errors),
@@ -502,7 +503,11 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         values, errors = clean_saml_form(form, s)
         msg = "SAML settings saved."
     elif section == "integrations":
-        values = {"itglue_region": form.get("itglue_region", "us") if form.get("itglue_region") in ("us", "eu", "au") else "us"}
+        from . import itglue_check
+
+        values = {"itglue_region": form.get("itglue_region", "us") if form.get("itglue_region") in ("us", "eu", "au") else "us",
+                  "itglue_ignore": "\n".join(itglue_check.patterns(form.get("itglue_ignore", "")))[:5000],
+                  "itglue_check_hours": _int(form, "itglue_check_hours", 24, 0, 168, "IT Glue check interval", errors)}
         if form.get("itglue_api_key", "").strip():
             values["itglue_api_key"] = form["itglue_api_key"].strip()
         if form.get("clear_itglue") == "on":

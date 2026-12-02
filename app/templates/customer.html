@@ -62,7 +62,9 @@
       <textarea name="relay_sources" rows="3" placeholder="198.51.100.25&#10;.gateway.customer.example">{{ customer.relay_sources or '' }}</textarea></label>
     <label>Autotask company ID <small>Optional. Alert tickets for this customer's domains go to this company instead of the default in Settings.</small>
       <input type="text" name="autotask_company_id" value="{{ customer.autotask_company_id or '' }}" inputmode="numeric" pattern="[0-9]*" maxlength="30"></label>
-    {% if customer.itglue_org_id %}<p class="muted" style="margin-top:0">Linked to IT Glue organisation {{ customer.itglue_org_id }}.</p>{% endif %}
+    {% if customer.itglue_org_id %}<p class="muted" style="margin-top:0">Linked to IT Glue organisation {{ customer.itglue_org_id }}.</p>
+    <label>Ignore in the IT Glue check <small>Domains (or wildcards such as <code>*.onmicrosoft.com</code>) in this customer's IT Glue that should not be added here, or domains here that are not in IT Glue on purpose. One per line.</small>
+      <textarea name="itglue_ignore" rows="3">{{ customer.itglue_ignore or '' }}</textarea></label>{% endif %}
     <button class="primary">Save</button>
   </form>
   <div class="card">

@@ -49,6 +49,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ("ingest", "Report import errors"),
         ("job", "Background job errors"),
         ("cert", "Certificate expiring or renewal failing"),
+        ("itglue", "IT Glue domains out of step with a customer"),
     ]),
 ]
 RULES = {key: label for _, _, rules in GROUPS for key, label in rules}
@@ -90,6 +91,7 @@ class Candidate:
     detail: str = ""
     domain: Domain | None = None
     event: bool = False
+    customer_id: int | None = None
 
 
 def record_job_error(job: str, error: str) -> None:
@@ -203,6 +205,26 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
                                      "Reports usually arrive daily. Check the domain's DMARC record still points here, "
                                      "the delegated-reporting record, and that this server receives mail on port 25.", d))
 
+    if s.rule_on("itglue") and s.itglue_api_key:
+        from . import itglue_check
+
+        res = itglue_check.load(s)
+        for c in itglue_check.open_items(res):
+            parts = []
+            if c["new"]:
+                parts.append(f"{len(c['new'])} new in IT Glue")
+            if c["missing"]:
+                parts.append(f"{len(c['missing'])} no longer in IT Glue")
+            detail = []
+            if c["new"]:
+                detail.append("New in IT Glue: " + ", ".join(n["domain"] for n in c["new"][:20]))
+            if c["missing"]:
+                detail.append("Here but not in IT Glue: " + ", ".join(c["missing"][:20]))
+            detail.append("Add, remove or ignore them on the IT Glue check page (Customers).")
+            out.append(Candidate(f"itglue:{c['id']}", "itglue", "info",
+                                 f"IT Glue domains for {c['name']}: {' and '.join(parts)}", "\n".join(detail),
+                                 customer_id=c["id"]))
+
     if s.rule_on("cert") and s.tls_mode != "off":
         info = certs.cert_info()
         if info and info.days_left < 14:
@@ -275,7 +297,7 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
             continue  # dismissed by someone; stays quiet for a week unless it clears and comes back
         a = Alert(key=c.key, kind=c.kind, severity=c.severity, title=c.title, detail=c.detail,
                   domain_id=c.domain.id if c.domain else None,
-                  customer_id=c.domain.customer_id if c.domain else None,
+                  customer_id=c.domain.customer_id if c.domain else c.customer_id,
                   first_seen=now, last_seen=now, resolved_at=now if c.event else None,
                   resolved_by="event" if c.event else None)
         db.add(a)
@@ -311,6 +333,8 @@ def _link(s: Settings, a: Alert) -> str:
     base = s.public_url or ""
     if a.domain is not None:
         return f"{base}/domains/{a.domain.name}"
+    if a.kind == "itglue":
+        return f"{base}/integrations/itglue/check"
     return f"{base}/alerts"
 
 

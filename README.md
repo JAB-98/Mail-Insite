@@ -302,6 +302,17 @@ Integrations. Then Customers, **Import from IT Glue**. Imported customers keep a
 link to their organisation; the DNS setup page has **Sync domains from IT Glue**.
 Domains already assigned to another customer are only moved if you tick them.
 
+
+**Domain check.** *Customers, IT Glue domain check* compares each imported
+customer's Domain Tracker with its domains here (every 24 hours by default,
+Settings, Integrations; or *Check now*). It lists domains that are new in IT
+Glue (add them to the customer, or ignore them) and domains here that are no
+longer in IT Glue (remove them from the customer, keeping their history, or
+ignore them). Ignore lists take domains or wildcards such as
+`*.onmicrosoft.com`: one for every customer in Settings, Integrations, and one
+on each customer. The *IT Glue domains out of step* alert (System group) raises
+one alert per customer with differences.
+
 ## Cloudflare
 
 Settings, Integrations has two tokens. **Your zone token** is used only for records in
