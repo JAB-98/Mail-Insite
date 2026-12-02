@@ -1,0 +1,6 @@
+{% macro grade_badge(m, size='') -%}
+<span class="grade grade-{{ m.grade|lower if m.grade != '–' else 'none' }} {{ size }}" aria-label="Grade {{ m.grade }}">{{ m.grade }}</span>
+{%- endmacro %}
+{% macro status_chip(h) -%}
+{% if h.status == 'protected' %}<span class="pill good status">✓ Protected</span>{% elif h.status == 'monitoring' %}<span class="pill warn status">◐ Monitoring only</span>{% elif h.status == 'at_risk' %}<span class="pill bad status">✕ At risk</span>{% else %}<span class="pill status">– No data</span>{% endif %}
+{%- endmacro %}

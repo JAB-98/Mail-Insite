@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker %}
+{% from "_summary.html" import grade_badge %}
+{% block title %}Reports · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Reports</h1>
+  <div class="sub">Client-friendly email security reports per customer, and a global report across all of them. Open one and use Print to save it as a PDF.</div></div></div>
+<div class="filters">{{ range_picker(range) }}</div>
+{% if all_customers %}
+<a class="card report-link" href="/summary/global?range={{ range }}">
+  <div><h2 style="margin:0">Global report</h2><div class="muted">Every customer side by side: grade, pass rates, enforcement, silent domains and open alerts. Also as CSV.</div></div>
+  <span class="button">Open</span>
+</a>
+{% endif %}
+<div class="card">
+  <h2>Client reports</h2>
+  {% if rows %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Customer</th><th>Grade</th><th class="r">Domains</th><th class="r">Protected</th><th class="r">Messages</th><th class="r">DMARC pass</th><th></th></tr></thead>
+    <tbody>
+    {% for c, m in rows %}
+    <tr>
+      <td><a href="/summary/customer/{{ c.id }}?range={{ range }}">{{ c.name }}</a></td>
+      <td>{{ grade_badge(m, 'sm') }}</td>
+      <td class="r">{{ m.monitored }}</td>
+      <td class="r">{{ m.enforcing }} of {{ m.monitored }}</td>
+      <td class="r">{{ m.totals.messages|num }}</td>
+      <td class="r {{ m.totals.pass_pct|pct_class }}">{{ m.totals.pass_pct|pct }}</td>
+      <td class="r"><a href="/summary/customer/{{ c.id }}?range={{ range }}">Open report</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No customers with domains yet. Add customers on the <a href="/customers">Customers</a> page.</div>{% endif %}
+</div>
+{% endblock %}

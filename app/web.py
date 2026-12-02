@@ -510,7 +510,7 @@ def healthz(db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-from . import integrations, routes_admin, routes_alerts, routes_customers, routes_tools, routes_users, saml  # noqa: E402
+from . import integrations, routes_admin, routes_alerts, routes_customers, routes_tools, routes_users, saml, summary  # noqa: E402
 
 app.include_router(routes_admin.router)
 app.include_router(routes_customers.router)
@@ -519,3 +519,4 @@ app.include_router(saml.router)
 app.include_router(integrations.router)
 app.include_router(routes_tools.router)
 app.include_router(routes_alerts.router)
+app.include_router(summary.router)

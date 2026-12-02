@@ -515,3 +515,37 @@ fieldset.alert-groups legend { padding: 0 6px; font-size: 13px; font-weight: 600
 .danger-zone summary { cursor: pointer; font-weight: 600; color: var(--bad-ink); }
 button.danger { background: var(--fail); border-color: var(--fail); color: #fff; }
 button.danger:hover { filter: brightness(.95); }
+
+/* Reports section */
+.report-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; text-decoration: none; color: inherit; }
+.report-link:hover { border-color: var(--accent); }
+.report-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
+.report-tools > a:first-child { margin-right: auto; }
+.grade { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-weight: 700; font-size: 18px; color: #fff; background: var(--ink-3); }
+.grade.sm { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
+.grade.lg { width: 96px; height: 96px; font-size: 52px; border-radius: 22px; flex: none; }
+.grade-a { background: #138a52; } .grade-b { background: #3d9a3f; } .grade-c { background: #c58a00; }
+.grade-d { background: #d2691e; } .grade-f { background: #c62828; }
+.client-report { max-width: 1040px; margin: 0 auto; }
+.cr-head { text-align: center; margin: 8px 0 24px; }
+.cr-head h1 { margin: 6px 0 2px; font-size: 30px; }
+.cr-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-weight: 600; }
+.cr-brand .logo { height: 28px; }
+.cr-for { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+.cr-score { display: flex; align-items: center; gap: 24px; }
+.cr-score h2 { margin: 0 0 6px; }
+.cr-score p { margin: 0; color: var(--ink-2); }
+.cr-actions { margin: 0; padding-left: 22px; }
+.cr-actions li { margin-bottom: 8px; }
+.cr-domains td:nth-child(3) { min-width: 260px; }
+@media (max-width: 640px) { .cr-score { flex-direction: column; text-align: center; gap: 12px; } .grade.lg { width: 76px; height: 76px; font-size: 42px; } }
+@media print {
+  .client-report { max-width: none; }
+  .grade { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pill, .rate-chart { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .tbl-wrap table { min-width: 0 !important; }
+}
+@media (min-width: 1100px) {
+  .tiles.tiles-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .tiles.cr-tiles { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; }
+}

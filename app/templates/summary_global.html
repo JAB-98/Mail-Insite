@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker %}
+{% from "_summary.html" import grade_badge %}
+{% block title %}Global report · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="no-print report-tools">
+  <a href="/summary?range={{ range }}">← Reports</a>
+  {{ range_picker(range) }}
+  <a class="button" href="/summary/global.csv?range={{ range }}">Download CSV</a>
+  <button type="button" class="primary" onclick="window.print()">Print or save as PDF</button>
+</div>
+<div class="head"><div><h1>Global report</h1>
+  <div class="sub">{% if range == 'all' %}All recorded data{% else %}Last {{ range[:-1] }} days{% endif %} · every customer · prepared {{ NOW_LOCAL }}</div></div></div>
+<div class="tiles tiles-6">
+  <div class="tile"><div class="k">Overall grade</div><div class="v">{{ grade_badge(overall, 'sm') }}{% if overall.score is not none %} <span class="muted" style="font-size:14px">{{ overall.score }}/100</span>{% endif %}</div><div class="n">pass rate and enforcement</div></div>
+  <div class="tile"><div class="k">Messages</div><div class="v">{{ overall.totals.messages|num }}</div><div class="n">{{ overall.totals.reports|num }} reports</div></div>
+  <div class="tile"><div class="k">DMARC pass</div><div class="v {{ overall.totals.pass_pct|pct_class }}">{{ overall.totals.pass_pct|pct }}</div><div class="n">{{ overall.totals.failed|num }} failed</div></div>
+  <div class="tile"><div class="k">Domains enforcing</div><div class="v">{{ overall.enforcing }} of {{ overall.monitored }}</div><div class="n">quarantine or reject</div></div>
+  <div class="tile"><div class="k">Not reporting</div><div class="v {{ 'warn' if overall.silent }}">{{ overall.silent }}</div><div class="n"><a class="no-print" href="/not-reporting">see which</a></div></div>
+  <div class="tile"><div class="k">Open alerts</div><div class="v {{ 'warn' if overall.open_alerts }}">{{ overall.open_alerts }}</div><div class="n"><a class="no-print" href="/alerts">see alerts</a></div></div>
+</div>
+{% if chart %}
+<div class="card">
+  <div class="glass-head"><h2>Pass rates over time</h2>
+    <div class="rate-legend">{% for x in chart.series %}<span><i class="key s{{ x.slot }}"></i>{{ x.label }}</span>{% endfor %}</div></div>
+  <svg class="rate-chart chart-wide" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily pass rates">
+    {% for y, v in chart.yticks %}<line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"></line><text class="axis" x="{{ chart.left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>{% endfor %}
+    {% for x, l in chart.xlabels %}<text class="axis" x="{{ x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
+    {% for x in chart.series %}<path class="line s{{ x.slot }}" d="{{ x.line }}"></path>{% if x.last %}<circle class="end s{{ x.slot }}" cx="{{ x.last[0] }}" cy="{{ x.last[1] }}" r="4"></circle><text class="end-label" x="{{ x.last[0] + 10 }}" y="{{ x.label_y + 4 }}">{{ x.label }} {{ x.last[2]|round(1) }}%</text>{% endif %}{% endfor %}
+  </svg>
+</div>
+{% endif %}
+<div class="card">
+  <h2>By customer</h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Customer</th><th>Grade</th><th class="r">Domains</th><th class="r">Enforcing</th><th class="r">Messages</th><th class="r">DMARC</th><th class="r">SPF</th><th class="r">DKIM</th>{% if s.tlsrpt_enabled %}<th class="r">TLS</th>{% endif %}<th class="r">Not reporting</th><th class="r">Alerts</th></tr></thead>
+    <tbody>
+    {% for c, m in rows %}
+    <tr>
+      <td>{% if c %}<a href="/summary/customer/{{ c.id }}?range={{ range }}">{{ c.name }}</a>{% else %}<span class="muted">No customer</span>{% endif %}</td>
+      <td>{{ grade_badge(m, 'sm') }}</td>
+      <td class="r">{{ m.monitored }}</td><td class="r">{{ m.enforcing }}</td>
+      <td class="r">{{ m.totals.messages|num }}</td>
+      <td class="r {{ m.totals.pass_pct|pct_class }}">{{ m.totals.pass_pct|pct }}</td>
+      <td class="r">{{ m.totals.spf_pct|pct }}</td><td class="r">{{ m.totals.dkim_pct|pct }}</td>
+      {% if s.tlsrpt_enabled %}<td class="r">{{ m.tls.success_pct|pct }}</td>{% endif %}
+      <td class="r {{ 'warn' if m.silent }}">{{ m.silent }}</td><td class="r {{ 'warn' if m.open_alerts }}">{{ m.open_alerts }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted" style="margin-bottom:0;font-size:13px">Grade: 60% the share of email passing DMARC, 40% the share of domains at quarantine or reject. A 90+, B 80+, C 70+, D 60+.</p>
+</div>
+{% endblock %}

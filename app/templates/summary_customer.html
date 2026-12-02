@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker %}
+{% from "_summary.html" import grade_badge, status_chip %}
+{% block title %}Email security report · {{ customer.name }}{% endblock %}
+{% block content %}
+<div class="no-print report-tools">
+  <a href="/summary?range={{ range }}">← Reports</a>
+  {{ range_picker(range) }}
+  <button type="button" class="primary" onclick="window.print()">Print or save as PDF</button>
+</div>
+<article class="client-report">
+  <header class="cr-head">
+    <div class="cr-brand">{% if s.logo_mime %}<img src="/brand/logo" alt="" class="logo">{% endif %}<span>{{ s.app_name }}</span></div>
+    <h1>Email security report</h1>
+    <div class="cr-for">{{ customer.name }}</div>
+    <div class="muted">{% if range == 'all' %}All recorded data{% else %}Last {{ range[:-1] }} days{% endif %} · prepared {{ NOW_LOCAL }}</div>
+  </header>
+
+  <section class="cr-score card">
+    {{ grade_badge(summ, 'lg') }}
+    <div>
+      <h2>{% if summ.grade in ['A', 'B'] %}Your email is well protected{% elif summ.grade in ['C', 'D'] %}Your email is partly protected{% elif summ.grade == 'F' %}Your email needs attention{% else %}Not enough data yet{% endif %}</h2>
+      <p>This grade combines how much of your email passes authentication ({{ summ.totals.pass_pct|pct }}) with how many of your domains block or quarantine fake email ({{ summ.enforcing }} of {{ summ.monitored }}).</p>
+    </div>
+  </section>
+
+  <section class="tiles cr-tiles">
+    <div class="tile"><div class="k">Emails checked</div><div class="v">{{ summ.totals.messages|num }}</div><div class="n">reported by Google, Microsoft and others</div></div>
+    <div class="tile"><div class="k">Passed authentication</div><div class="v {{ summ.totals.pass_pct|pct_class }}">{{ summ.totals.pass_pct|pct }}</div><div class="n">{{ summ.totals.failed|num }} did not</div></div>
+    <div class="tile"><div class="k">Domains protected</div><div class="v">{{ summ.enforcing }} of {{ summ.monitored }}</div><div class="n">fake email blocked or sent to spam</div></div>
+    {% if s.tlsrpt_enabled and summ.tls.sessions %}<div class="tile"><div class="k">Delivered securely</div><div class="v {{ summ.tls.success_pct|pct_class }}">{{ summ.tls.success_pct|pct }}</div><div class="n">of incoming connections used encryption</div></div>{% endif %}
+  </section>
+
+  {% if chart %}
+  <section class="card">
+    <h2>Authentication pass rate</h2>
+    <p class="muted" style="margin-top:0">Share of your email each day that proved it really came from you.</p>
+    <div class="chart cr-chart">
+      <svg class="rate-chart chart-wide" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily DMARC pass rate">
+        {% for y, v in chart.yticks %}<line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"></line><text class="axis" x="{{ chart.left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>{% endfor %}
+        {% for x, l in chart.xlabels %}<text class="axis" x="{{ x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
+        {% for x in chart.series %}<path class="line s{{ x.slot }}" d="{{ x.line }}"></path>{% for dx, dy in x.dots %}<circle class="dot s{{ x.slot }}" cx="{{ dx }}" cy="{{ dy }}" r="4"></circle>{% endfor %}{% endfor %}
+      </svg>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>Your domains</h2>
+    <div class="tbl-wrap"><table class="cr-domains">
+      <thead><tr><th>Domain</th><th>Status</th><th>What it means</th><th class="r">Emails</th><th class="r">Passed</th></tr></thead>
+      <tbody>
+      {% for h in summ.domains %}
+      <tr><td><strong>{{ h.name }}</strong></td><td>{{ status_chip(h) }}</td><td>{{ h.headline }}</td>
+        <td class="r">{{ h.messages|num }}</td><td class="r {{ h.pass_pct|pct_class }}">{{ h.pass_pct|pct }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>Recommended next steps</h2>
+    {% if summ.actions %}<ol class="cr-actions">{% for a in summ.actions %}<li>{{ a }}</li>{% endfor %}</ol>
+    {% else %}<p style="margin:0">Nothing needs doing right now. We keep watching every day.</p>{% endif %}
+  </section>
+
+  <section class="card cr-glossary">
+    <h2>What these terms mean</h2>
+    <dl class="kv">
+      <dt>DMARC</dt><dd>A public rule for your domain that tells other mail servers what to do with email that pretends to be from you, and asks them to send us reports.</dd>
+      <dt>SPF</dt><dd>A list of the servers allowed to send email for your domain.</dd>
+      <dt>DKIM</dt><dd>A digital signature added to your email that proves it was not changed on the way.</dd>
+      {% if s.tlsrpt_enabled %}<dt>TLS</dt><dd>Encryption between mail servers while your email is delivered.</dd>{% endif %}
+      <dt>Protected</dt><dd>The domain's DMARC rule tells receivers to block (reject) or spam-folder (quarantine) fake email.</dd>
+    </dl>
+  </section>
+</article>
+{% endblock %}

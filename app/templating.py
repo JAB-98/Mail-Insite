@@ -98,6 +98,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     ctx.setdefault("ALERT_GROUPS", _alert_groups())
     ctx.setdefault("DOMAIN_ALERT_GROUPS", _domain_alert_groups())
     ctx.setdefault("open_alert_count", _open_alerts(request))
+    ctx.setdefault("NOW_LOCAL", timefmt.fmt(datetime.now(timezone.utc), s, "%d %b %Y"))
     if name == "settings.html":
         ctx.setdefault("NOW", datetime.now(timezone.utc))
         ctx.setdefault("server_zone", timefmt.server_zone())
