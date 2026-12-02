@@ -25,17 +25,54 @@ from .settings import Settings
 
 log = logging.getLogger("dmarc.alerts")
 
-RULES = {
-    "ingest": "Report import errors",
-    "job": "Background job errors",
-    "dns": "DNS problems (missing or wrong records)",
-    "dns_change": "DNS record changes",
-    "pass": "Low DMARC pass rate",
-    "sender": "A sending service failing DMARC",
-    "tls": "TLS delivery failures (TLS-RPT)",
-    "no_reports": "Reports stopped arriving",
-    "cert": "Certificate expiring or renewal failing",
-}
+# Alert types, grouped as they appear in Settings. Groups other than "system" can also be
+# switched off per customer and per domain.
+GROUPS: list[tuple[str, str, list[tuple[str, str]]]] = [
+    ("dmarc", "DMARC", [
+        ("pass", "Low DMARC pass rate"),
+        ("sender", "A sending service failing DMARC"),
+        ("no_reports", "Reports stopped arriving"),
+    ]),
+    ("dns", "DNS records", [
+        ("dns_dmarc", "DMARC record missing or not sending reports here"),
+        ("dns_report", "Delegated reporting record missing"),
+        ("dns_tlsrpt", "TLS-RPT record missing or wrong"),
+        ("dns_spf", "SPF record missing or broken"),
+        ("dns_dkim", "DKIM key missing for a selector in use"),
+        ("dns_change", "DNS record changes"),
+    ]),
+    ("tls", "TLS-RPT", [
+        ("tls", "TLS delivery failures"),
+    ]),
+    ("system", "System", [
+        ("ingest", "Report import errors"),
+        ("job", "Background job errors"),
+        ("cert", "Certificate expiring or renewal failing"),
+    ]),
+]
+RULES = {key: label for _, _, rules in GROUPS for key, label in rules}
+RULE_GROUP = {key: g for g, _, rules in GROUPS for key, _ in rules}
+DOMAIN_GROUPS = [(g, label) for g, label, _ in GROUPS if g != "system"]
+DNS_RULES = [k for k, _ in GROUPS[1][2] if k != "dns_change"]
+# alert kinds from before the DNS rule was split; still shown and resolved
+LEGACY_KINDS = {"dns": "DNS problems"}
+KIND_LABELS = {**RULES, **LEGACY_KINDS}
+
+
+def dns_rule(problem_key: str) -> str:
+    """Which DNS alert type a dns_watch problem belongs to."""
+    if problem_key.startswith("spf:"):
+        return "dns_spf"
+    if problem_key.startswith("dkim:"):
+        return "dns_dkim"
+    name = problem_key.split(":", 1)[-1]
+    if name.startswith("_dmarc."):
+        return "dns_dmarc"
+    if name.startswith("_smtp._tls."):
+        return "dns_tlsrpt"
+    return "dns_report"
+
+
 JOB_ERRORS: list[tuple[str, str]] = []  # (job name, error) waiting to become alerts
 
 
@@ -93,12 +130,14 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
     dmarc_ids = {d.id: d for d in domains if d.monitors("dmarc", s)}
     tls_ids = {d.id: d for d in domains if d.monitors("tlsrpt", s)}
 
-    if s.rule_on("dns"):
+    if any(s.rule_on(r) for r in DNS_RULES):
         for d in domains:
             snap = dns_watch.latest(db, d.id)
             for p in (snap.problems or []) if snap else []:
-                out.append(Candidate(f"dns:{d.name}:{p['key']}", "dns", p.get("level", "warning"), p["text"],
-                                     ("Publish: " + p["fix"]) if p.get("fix") else "", d))
+                kind = dns_rule(p["key"])
+                if s.rule_on(kind):
+                    out.append(Candidate(f"dns:{d.name}:{p['key']}", kind, p.get("level", "warning"), p["text"],
+                                         ("Publish: " + p["fix"]) if p.get("fix") else "", d))
 
     if s.rule_on("dns_change"):
         last = s.alerts_last_dns_change_id or 0
@@ -214,6 +253,7 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
     """Evaluate the rules, open/resolve alerts and send notifications. Returns a summary."""
     now = now or datetime.now(timezone.utc)
     cands, marks = evaluate(db, s, now)
+    cands = [c for c in cands if not (c.domain is not None and not c.domain.alerts_on(RULE_GROUP.get(c.kind, "system")))]
     open_alerts = {a.key: a for a in db.scalars(select(Alert).where(Alert.resolved_at.is_(None)))}
     new: list[Alert] = []
     seen = set()
@@ -221,7 +261,7 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
         seen.add(c.key)
         a = open_alerts.get(c.key)
         if a:
-            a.last_seen, a.title, a.detail, a.severity = now, c.title, c.detail, c.severity
+            a.last_seen, a.title, a.detail, a.severity, a.kind = now, c.title, c.detail, c.severity, c.kind
             continue
         prev = db.scalar(select(Alert).where(Alert.key == c.key).order_by(Alert.id.desc()).limit(1))
         if c.event and prev is not None:
@@ -237,7 +277,10 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
         new.append(a)
     resolved = []
     for key, a in open_alerts.items():
-        if key not in seen and a.kind in RULES and a.resolved_by is None:
+        if key not in seen and a.kind in KIND_LABELS and a.resolved_by is None:
+            if _switched_off(s, a):
+                a.resolved_at, a.resolved_by = now, "off"  # alert type or group turned off: close quietly
+                continue
             a.resolved_at, a.resolved_by = now, "cleared"
             resolved.append(a)
     if marks:
@@ -247,6 +290,14 @@ def run(db: Session, s: Settings, now: datetime | None = None) -> dict:
     db.commit()
     deliver(db, s, new, resolved)
     return {"new": len(new), "resolved": len(resolved), "open": len(open_alerts) - len(resolved) + sum(1 for a in new if a.resolved_at is None)}
+
+
+def _switched_off(s: Settings, a: Alert) -> bool:
+    if a.kind == "dns":
+        return not any(s.rule_on(r) for r in DNS_RULES)
+    if not s.rule_on(a.kind):
+        return True
+    return a.domain is not None and not a.domain.alerts_on(RULE_GROUP.get(a.kind, "system"))
 
 
 def _link(s: Settings, a: Alert) -> str:
@@ -260,7 +311,7 @@ def deliver(db: Session, s: Settings, new: list[Alert], resolved: list[Alert]) -
     if not s.alerts_enabled:
         return
     if s.alert_email_enabled:
-        to_mail = [a for a in new if notify.at_least(a.severity, s.alert_email_min_severity)]
+        to_mail = [a for a in new if notify.at_least(a.severity, s.alert_email_min_severity) and s.rule_channel(a.kind, "email")]
         closed = [a for a in resolved if a.emailed_at and s.alert_email_resolved]
         if to_mail or closed:
             try:
@@ -273,7 +324,7 @@ def deliver(db: Session, s: Settings, new: list[Alert], resolved: list[Alert]) -
                 for a in to_mail:
                     a.notify_error = str(exc)
     if s.autotask_enabled:
-        todo = [a for a in new if notify.at_least(a.severity, s.autotask_min_severity)]
+        todo = [a for a in new if notify.at_least(a.severity, s.autotask_min_severity) and s.rule_channel(a.kind, "ticket")]
         closing = [a for a in resolved if a.autotask_ticket_id and s.autotask_note_on_resolve]
         if todo or closing:
             try:

@@ -32,7 +32,7 @@ def alerts_page(request: Request, db: Session = Depends(get_db)):
     open_alerts = sorted(db.scalars(open_q), key=lambda a: (-notify.SEVERITY_RANK.get(a.severity, 1), a.first_seen))
     recent = list(db.scalars(_scoped(select(Alert).where(Alert.resolved_at.is_not(None), Alert.first_seen >= since)
                                      .order_by(Alert.first_seen.desc()).limit(200), request, db)))
-    return render(request, "alerts.html", open_alerts=open_alerts, recent=recent, rules=alerts.RULES,
+    return render(request, "alerts.html", open_alerts=open_alerts, recent=recent, rules=alerts.KIND_LABELS,
                   msg=request.query_params.get("msg"))
 
 

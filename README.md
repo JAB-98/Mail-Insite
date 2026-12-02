@@ -378,6 +378,22 @@ Two kinds of alert: **conditions** (low pass rate, missing record...) stay open
 while they hold and close themselves when fixed; **events** (import error, DNS
 change, job failure) are sent once. Dismissing a condition mutes it for 7 days.
 
+**Choosing alerts.** Settings, Alerts lists every alert type in four groups:
+
+| Group | Alert types |
+|---|---|
+| DMARC | low pass rate, a sending service failing, reports stopped arriving |
+| DNS records | DMARC record, delegated reporting record, TLS-RPT record, SPF, DKIM key, DNS record changes |
+| TLS-RPT | TLS delivery failures |
+| System | report import errors, background job errors, certificate expiry or renewal |
+
+Each type has its own **On**, **Email** and **Ticket** switch, so for example
+DNS changes can show on the Alerts page and be emailed without opening an
+Autotask ticket. The DMARC, DNS records and TLS-RPT groups can also be turned
+off for one customer (customer page) or one domain (domain page, *On*, *Off* or
+*Same as the customer*). Turning a type or group off closes its open alerts
+quietly.
+
 **Email.** The built-in SMTP server only receives, so alerts go through your
 own relay: for example `smtp.office365.com` port 587 STARTTLS with a licensed
 or SMTP AUTH-enabled mailbox, or `smtp.gmail.com` with an app password. One

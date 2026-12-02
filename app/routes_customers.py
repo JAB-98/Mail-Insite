@@ -144,9 +144,13 @@ def edit_customer(
     dmarc_on: str = Form(""),
     tlsrpt_on: str = Form(""),
     relay_sources: str = Form(""),
+    alerts_dmarc: str = Form(""),
+    alerts_dns: str = Form(""),
+    alerts_tls: str = Form(""),
     db: Session = Depends(get_db),
 ):
     from . import relays
+    from .alerts import DOMAIN_GROUPS
 
     cust = _customer_or_404(db, cid, request)
     bad = relays.parse(relay_sources).invalid
@@ -155,6 +159,8 @@ def edit_customer(
     changed = (cust.relay_sources or "") != relay_sources.strip()
     cust.relay_sources = relay_sources.strip()[:5000] or None
     cust.dmarc_on, cust.tlsrpt_on = dmarc_on == "on", tlsrpt_on == "on"
+    picked = {"dmarc": alerts_dmarc, "dns": alerts_dns, "tls": alerts_tls}
+    cust.alerts_off = ",".join(g for g, _ in DOMAIN_GROUPS if picked.get(g) != "on") or None
     cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
     if cloudflare_api_token.strip():
         cust.cloudflare_api_token = cloudflare_api_token.strip()
@@ -268,6 +274,7 @@ def assign_customer(request: Request, name: str, customer_id: str = Form(""), ne
 
 @router.post("/domains/{name}/monitoring")
 def domain_monitoring(request: Request, name: str, dmarc: str = Form(""), tlsrpt: str = Form(""),
+                      alerts_dmarc: str = Form(""), alerts_dns: str = Form(""), alerts_tls: str = Form(""),
                       db: Session = Depends(get_db)):
     dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
     if dom is None:
@@ -275,6 +282,8 @@ def domain_monitoring(request: Request, name: str, dmarc: str = Form(""), tlsrpt
     access.check_domain_allowed(request, db, dom)
     choice = {"on": True, "off": False}
     dom.dmarc_on, dom.tlsrpt_on = choice.get(dmarc), choice.get(tlsrpt)
+    picked = {"dmarc": alerts_dmarc, "dns": alerts_dns, "tls": alerts_tls}
+    dom.alert_overrides = ",".join(f"{g}:{picked[g]}" for g in ("dmarc", "dns", "tls") if picked[g] in ("on", "off")) or None
     db.commit()
     return RedirectResponse(f"/domains/{dom.name}?msg=Monitoring saved", status_code=303)
 

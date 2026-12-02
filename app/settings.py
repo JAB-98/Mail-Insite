@@ -82,7 +82,9 @@ class Settings:
     jobs_last_alerts: str = ""
     # Alerts
     alerts_enabled: bool = False
-    alert_rules: str = "ingest,job,dns,dns_change,pass,sender,tls,no_reports,cert"
+    alert_rules: str = "ingest,job,dns,dns_change,pass,sender,tls,no_reports,cert"  # "dns" = every DNS record type
+    alert_email_skip: str = ""  # alert types that are not emailed
+    alert_ticket_skip: str = ""  # alert types that don't open an Autotask ticket
     alert_pass_threshold: int = 90  # % DMARC pass below which a domain alerts
     alert_pass_days: int = 7
     alert_min_messages: int = 100
@@ -152,7 +154,15 @@ class Settings:
     le_last_output: str = ""
 
     def rule_on(self, rule: str) -> bool:
-        return rule in {r.strip() for r in (self.alert_rules or "").split(",")}
+        on = {r.strip() for r in (self.alert_rules or "").split(",")}
+        return rule in on or (rule.startswith("dns_") and rule != "dns_change" and "dns" in on)
+
+    def rule_channel(self, rule: str, channel: str) -> bool:
+        """Is this alert type sent by "email" or as an Autotask "ticket"?"""
+        skip = self.alert_email_skip if channel == "email" else self.alert_ticket_skip
+        if rule == "dns":  # alerts from before the DNS split
+            return True
+        return rule not in {r.strip() for r in (skip or "").split(",")}
 
     @property
     def mx_host(self) -> str:

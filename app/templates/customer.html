@@ -54,7 +54,10 @@
     {% if customer.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove this customer's token</span></label>{% endif %}
     {% if s.dmarc_enabled %}<label class="check"><input type="checkbox" name="dmarc_on" {{ 'checked' if customer.dmarc_on }}> <span>Monitor DMARC for this customer's domains</span></label>{% else %}<input type="hidden" name="dmarc_on" value="{{ 'on' if customer.dmarc_on }}">{% endif %}
     {% if s.tlsrpt_enabled %}<label class="check"><input type="checkbox" name="tlsrpt_on" {{ 'checked' if customer.tlsrpt_on }}> <span>Monitor TLS-RPT for this customer's domains</span></label>{% else %}<input type="hidden" name="tlsrpt_on" value="{{ 'on' if customer.tlsrpt_on }}">{% endif %}
-    <p class="muted" style="margin:0 0 8px;font-size:13px">A domain can override these on its own page.</p>
+    <fieldset class="alert-groups"><legend>Alerts for this customer's domains</legend>
+      {% for g, label in DOMAIN_ALERT_GROUPS %}<label class="check"><input type="checkbox" name="alerts_{{ g }}" {{ 'checked' if customer.alerts_on(g) }}> <span>{{ label }} alerts</span></label>{% endfor %}
+    </fieldset>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">A domain can override these on its own page. Which alert types exist, and which are emailed or ticketed, is set in Settings, Alerts.</p>
     <label>This customer's relays <small>Optional. Used when relay mode is on (Settings): failures from these IPs, ranges, services or host names are treated as relayed for this customer's domains, on top of the global list. One per line.</small>
       <textarea name="relay_sources" rows="3" placeholder="198.51.100.25&#10;.gateway.customer.example">{{ customer.relay_sources or '' }}</textarea></label>
     <label>Autotask company ID <small>Optional. Alert tickets for this customer's domains go to this company instead of the default in Settings.</small>

@@ -108,9 +108,9 @@
       </form>
       {% if not customers %}<p class="muted" style="margin-bottom:0">Create customers on the <a href="/customers">Customers</a> page.</p>{% elif domain.customer %}<p style="margin-bottom:0"><a href="/customers/{{ domain.customer.id }}/dns">DNS setup for this customer</a></p>{% endif %}
     </div>
-    {% if me and me.has_role('editor') and (s.dmarc_enabled or s.tlsrpt_enabled) %}
+    {% if me and me.has_role('editor') %}
     <form class="card stack" method="post" action="/domains/{{ domain.name }}/monitoring">
-      <h2>Monitoring</h2>
+      <h2>Monitoring and alerts</h2>
       {% set inherit = ('Same as ' ~ domain.customer.name) if domain.customer else 'Default' %}
       {% for key, label, enabled in [('dmarc', 'DMARC reports', s.dmarc_enabled), ('tlsrpt', 'TLS-RPT reports', s.tlsrpt_enabled)] if enabled %}
       {% set cur = domain[key ~ '_on'] %}
@@ -122,7 +122,19 @@
           <option value="off" {{ 'selected' if cur == false }}>Off</option>
         </select></label>
       {% endfor %}
-      <p class="muted" style="margin:0;font-size:13px">Off: reports for this domain are not stored, its record is left out of the DNS guide, and it gets no alerts for it.</p>
+      {% if s.dmarc_enabled or s.tlsrpt_enabled %}<p class="muted" style="margin:0;font-size:13px">Off: reports for this domain are not stored, its record is left out of the DNS guide, and it gets no alerts for it.</p>{% endif %}
+      <h3 style="margin:8px 0 0">Alerts</h3>
+      {% for g, label in DOMAIN_ALERT_GROUPS %}
+      {% set cur = domain.alert_override(g) %}
+      {% set inherited_on = domain.customer.alerts_on(g) if domain.customer else True %}
+      <label>{{ label }}
+        <select name="alerts_{{ g }}">
+          <option value="" {{ 'selected' if cur is none }}>{{ inherit }} ({{ 'on' if inherited_on else 'off' }})</option>
+          <option value="on" {{ 'selected' if cur == true }}>On</option>
+          <option value="off" {{ 'selected' if cur == false }}>Off</option>
+        </select></label>
+      {% endfor %}
+      <p class="muted" style="margin:0;font-size:13px">Turning alerts off closes this domain's open alerts of that kind without a notice. Alert types and where they are sent are set in <a href="/settings?tab=alerts">Settings, Alerts</a>.</p>
       <button>Save</button>
     </form>
     {% endif %}

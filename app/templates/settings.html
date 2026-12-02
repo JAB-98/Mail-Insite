@@ -177,9 +177,25 @@
   <form class="card stack" id="alerts" method="post" action="/settings/alerts">
     <h2>What to watch</h2>
     <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if s.alerts_enabled }}> <span>Send alerts<small>Checks run every 15 minutes. Alerts always show on the <a href="/alerts">Alerts</a> page; this turns on email and Autotask.</small></span></label>
-    {% for key, label in ALERT_RULES.items() %}
-    <label class="check" style="margin-bottom:6px"><input type="checkbox" name="rule_{{ key }}" {{ 'checked' if s.rule_on(key) }}> <span>{{ label }}</span></label>
-    {% endfor %}
+    <p class="muted" style="margin:0;font-size:13px">Choose which alerts to raise, and which of them are emailed or opened as an Autotask ticket. The minimum severities under Email and Autotask still apply. DMARC, DNS and TLS-RPT alerts can also be turned off for one customer or domain on its page.</p>
+    <div class="tbl-wrap alert-rules">
+    <table>
+      <thead><tr><th>Alert</th><th class="c">On</th><th class="c">Email</th><th class="c">Ticket</th></tr></thead>
+      {% for gkey, glabel, rules in ALERT_GROUPS %}
+      <tbody data-group="{{ gkey }}">
+        <tr class="group-row"><th scope="rowgroup" colspan="4">{{ glabel }}</th></tr>
+        {% for key, label in rules %}
+        <tr>
+          <td><label for="rule_{{ key }}">{{ label }}</label></td>
+          <td class="c"><input type="checkbox" id="rule_{{ key }}" name="rule_{{ key }}" {{ 'checked' if s.rule_on(key) }}></td>
+          <td class="c"><input type="checkbox" name="email_{{ key }}" aria-label="Email: {{ label }}" {{ 'checked' if s.rule_channel(key, 'email') }}></td>
+          <td class="c"><input type="checkbox" name="ticket_{{ key }}" aria-label="Autotask ticket: {{ label }}" {{ 'checked' if s.rule_channel(key, 'ticket') }}></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+    </div>
     <details style="margin:10px 0 14px"><summary>Thresholds</summary>
       <div class="stack" style="margin-top:10px">
         <label>Alert when DMARC pass rate is below (%)<input type="number" name="alert_pass_threshold" value="{{ s.alert_pass_threshold }}" min="1" max="100"></label>

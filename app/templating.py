@@ -72,6 +72,18 @@ def _alert_rules():
     return RULES
 
 
+def _alert_groups():
+    from .alerts import GROUPS
+
+    return GROUPS
+
+
+def _domain_alert_groups():
+    from .alerts import DOMAIN_GROUPS
+
+    return DOMAIN_GROUPS
+
+
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     s = getattr(request.state, "settings", None)
     if s is None:
@@ -83,6 +95,8 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     ctx.setdefault("user", getattr(request.state, "user", None))
     ctx.setdefault("me", getattr(request.state, "user_obj", None))
     ctx.setdefault("ALERT_RULES", _alert_rules())
+    ctx.setdefault("ALERT_GROUPS", _alert_groups())
+    ctx.setdefault("DOMAIN_ALERT_GROUPS", _domain_alert_groups())
     ctx.setdefault("open_alert_count", _open_alerts(request))
     if name == "settings.html":
         ctx.setdefault("NOW", datetime.now(timezone.utc))

@@ -474,3 +474,18 @@ i.key { display: inline-block; width: 16px; height: 3px; border-radius: 2px; bac
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--surface); } }
 @media (prefers-reduced-transparency: reduce) { .glass, .rate-tip { background: var(--surface); backdrop-filter: none; } .dash-bg { display: none; } }
+
+/* Settings, alert types: on / email / ticket per type, grouped */
+.alert-rules table { width: 100%; }
+.alert-rules th.c, .alert-rules td.c { text-align: center; width: 64px; }
+.alert-rules td { padding-top: 8px; padding-bottom: 8px; }
+.alert-rules td label { font-weight: 400; margin: 0; cursor: pointer; }
+.alert-rules .group-row th { padding-top: 16px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); background: none; }
+.alert-rules input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+.alert-rules tr:has(td:nth-child(2) input:not(:checked)) td:nth-child(n+3) { opacity: .35; }
+@media (max-width: 640px) {
+  .alert-rules table { min-width: 0; }
+  .alert-rules th.c, .alert-rules td.c { width: 48px; }
+}
+fieldset.alert-groups { border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 10px; padding: 8px 14px 4px; margin: 0; }
+fieldset.alert-groups legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }

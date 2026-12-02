@@ -277,11 +277,12 @@ def test_settings_alert_sections_and_test_buttons(client, db, monkeypatch):
     FakeSMTP.sent = []
     monkeypatch.setattr(notify, "SMTP_FACTORY", FakeSMTP)
     monkeypatch.setattr(notify, "AUTOTASK_TRANSPORT", autotask_transport(calls))
-    r = client.post("/settings/alerts", data={"alerts_enabled": "on", "rule_pass": "on", "rule_dns": "on",
+    r = client.post("/settings/alerts", data={"alerts_enabled": "on", "rule_pass": "on", "rule_dns_spf": "on",
+                                              "email_pass": "on", "ticket_dns_spf": "on",
                                               "alert_pass_threshold": "95", "dns_check_hours": "12"}, follow_redirects=False)
     assert r.status_code == 303
     s = app_settings.load(db, use_cache=False)
-    assert s.alerts_enabled and s.alert_rules == "dns,pass" and s.alert_pass_threshold == 95 and s.dns_check_hours == 12
+    assert s.alerts_enabled and s.alert_rules == "pass,dns_spf" and s.alert_pass_threshold == 95 and s.dns_check_hours == 12
 
     r = client.post("/settings/email", data={"alert_email_enabled": "on", "alert_email_to": "not-an-address"})
     assert r.status_code == 400 and "Not an email address" in r.text

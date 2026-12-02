@@ -127,6 +127,7 @@ class Customer(Base):
     dmarc_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor DMARC for its domains
     tlsrpt_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor TLS-RPT for its domains
     relay_sources: Mapped[str | None] = mapped_column(Text)  # this customer's relays (app/relays.py)
+    alerts_off: Mapped[str | None] = mapped_column(String(100))  # alert groups switched off, e.g. "dns,tls"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")
@@ -135,6 +136,10 @@ class Customer(Base):
         """feature is "dmarc" or "tlsrpt". With settings, also requires the feature to be on globally."""
         on = bool(getattr(self, f"{feature}_on"))
         return on and (s is None or bool(getattr(s, f"{feature}_enabled")))
+
+    def alerts_on(self, group: str) -> bool:
+        """Alert group ("dmarc", "dns", "tls") on for this customer's domains?"""
+        return group not in {g.strip() for g in (self.alerts_off or "").split(",")}
 
 
 class Domain(Base):
@@ -148,6 +153,8 @@ class Domain(Base):
     # None = same as the customer (on when there is no customer)
     dmarc_on: Mapped[bool | None] = mapped_column(default=None)
     tlsrpt_on: Mapped[bool | None] = mapped_column(default=None)
+    # per alert group overrides, e.g. "dns:off,tls:on"; groups not listed follow the customer
+    alert_overrides: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     customer: Mapped[Customer | None] = relationship(back_populates="domains")
@@ -162,6 +169,23 @@ class Domain(Base):
         if v is None:
             v = self.customer.monitors(feature) if self.customer is not None else True
         return bool(v) and (s is None or bool(getattr(s, f"{feature}_enabled")))
+
+    def alert_override(self, group: str) -> bool | None:
+        for part in (self.alert_overrides or "").split(","):
+            g, _, v = part.strip().partition(":")
+            if g == group:
+                return v == "on"
+        return None
+
+    def alerts_on(self, group: str) -> bool:
+        """Alert group ("dmarc", "dns", "tls", "system") on for this domain? Its own choice wins,
+        otherwise the customer's. System alerts are never switched off per domain."""
+        if group == "system":
+            return True
+        v = self.alert_override(group)
+        if v is None:
+            v = self.customer.alerts_on(group) if self.customer is not None else True
+        return v
 
 
 class IncomingMessage(Base):

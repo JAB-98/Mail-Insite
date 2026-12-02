@@ -247,6 +247,8 @@ def _clean_alerts(form) -> tuple[dict, list[str]]:
     values = {
         "alerts_enabled": form.get("alerts_enabled") == "on",
         "alert_rules": ",".join(r for r in RULES if form.get(f"rule_{r}") == "on"),
+        "alert_email_skip": ",".join(r for r in RULES if form.get(f"email_{r}") != "on"),
+        "alert_ticket_skip": ",".join(r for r in RULES if form.get(f"ticket_{r}") != "on"),
         "alert_pass_threshold": _int(form, "alert_pass_threshold", 90, 1, 100, "Pass-rate threshold", errors),
         "alert_pass_days": _int(form, "alert_pass_days", 7, 1, 90, "Pass-rate period", errors),
         "alert_min_messages": _int(form, "alert_min_messages", 100, 0, 10_000_000, "Minimum messages", errors),

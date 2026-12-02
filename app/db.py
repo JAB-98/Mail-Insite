@@ -56,6 +56,8 @@ _NEW_COLUMNS = [
     ("domains", "dmarc_on", "BOOLEAN"),
     ("domains", "tlsrpt_on", "BOOLEAN"),
     ("users", "session_version", "INTEGER NOT NULL DEFAULT 0"),
+    ("customers", "alerts_off", "VARCHAR(100)"),
+    ("domains", "alert_overrides", "VARCHAR(100)"),
 ]
 
 
