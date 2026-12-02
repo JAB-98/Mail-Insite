@@ -10,7 +10,7 @@
   <div class="card">
     <h2>Current problems</h2>
     {% if snap %}
-      <p class="muted" style="margin-top:0">Checked {{ snap.checked_at.strftime('%Y-%m-%d %H:%M') }} UTC.{% if snap.error %} Some look-ups failed: {{ snap.error }}{% endif %}</p>
+      <p class="muted" style="margin-top:0">Checked {{ (snap.checked_at|local) }}.{% if snap.error %} Some look-ups failed: {{ snap.error }}{% endif %}</p>
       {% if snap.problems %}
       <ul class="findings">{% for p in snap.problems %}<li>{% if p.level == 'critical' %}<span class="pill bad">✕</span>{% else %}<span class="pill warn">!</span>{% endif %}
         <span>{{ p.text }}{% if p.fix %}<div class="rec-value" style="font-size:12px">{{ p.fix }}</div>{% endif %}</span></li>{% endfor %}</ul>
@@ -32,10 +32,10 @@
   <h2>Changes</h2>
   {% if changes %}
   <div class="tbl-wrap"><table class="rec-table">
-    <thead><tr><th>When (UTC)</th><th>Record</th><th>Before</th><th>After</th></tr></thead>
+    <thead><tr><th>When</th><th>Record</th><th>Before</th><th>After</th></tr></thead>
     <tbody>
     {% for c in changes %}
-    <tr><td class="muted" style="white-space:nowrap">{{ c.detected_at.strftime('%Y-%m-%d %H:%M') }}</td>
+    <tr><td class="muted" style="white-space:nowrap">{{ (c.detected_at|local) }}</td>
       <td class="mono" style="font-size:12px">{{ c.name }} {{ c.rtype }}</td>
       <td class="rec-cur">{{ (c.old or [])|join(' | ') or '(none)' }}</td>
       <td class="rec-value" style="font-size:12px">{{ (c.new or [])|join(' | ') or '(removed)' }}</td></tr>

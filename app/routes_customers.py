@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import access, dns_guide, integrations, senders, stats
+from . import settings as app_settings
 from .charts import volume_chart
 from .dmarc_record import is_valid_domain, normalise_domain
 from .ingest import get_or_create_domain
@@ -115,6 +117,7 @@ def customer_detail(cid: int, request: Request, db: Session = Depends(get_db)):
         range=rkey,
         customer=cust,
         totals=stats.totals(db, since, ids),
+        relayed=stats.relayed_totals(db, since, ids),
         chart=volume_chart(stats.daily_series(db, since, ids)),
         rows=stats.domain_table(db, since, ids),
         tls=stats.tls_by_domain(db, since),
@@ -140,9 +143,17 @@ def edit_customer(
     autotask_company_id: str = Form(""),
     dmarc_on: str = Form(""),
     tlsrpt_on: str = Form(""),
+    relay_sources: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    from . import relays
+
     cust = _customer_or_404(db, cid, request)
+    bad = relays.parse(relay_sources).invalid
+    if bad:
+        return RedirectResponse(f"/customers/{cid}?msg=" + quote("Not saved: not an IP address, range, service or host name: " + ", ".join(bad[:5])), status_code=303)
+    changed = (cust.relay_sources or "") != relay_sources.strip()
+    cust.relay_sources = relay_sources.strip()[:5000] or None
     cust.dmarc_on, cust.tlsrpt_on = dmarc_on == "on", tlsrpt_on == "on"
     cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
     if cloudflare_api_token.strip():
@@ -156,6 +167,8 @@ def edit_customer(
     cust.contact_email = contact_email.strip() or None
     cust.notes = notes.strip() or None
     db.commit()
+    if changed:
+        relays.recompute(db, app_settings.load(db, use_cache=False), [d.id for d in cust.domains])
     return RedirectResponse(f"/customers/{cid}?msg=Saved", status_code=303)
 
 

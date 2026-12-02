@@ -6,7 +6,7 @@
   <div>
     <div class="sub"><a href="/domains/{{ report.domain.name }}">{{ report.domain.name }}</a></div>
     <h1>Report from {{ report.org_name }}</h1>
-    <div class="sub">{{ report.date_begin.strftime('%Y-%m-%d %H:%M') }} to {{ report.date_end.strftime('%Y-%m-%d %H:%M') }} UTC · ID <span class="mono">{{ report.report_id }}</span>{% if report.org_email %} · {{ report.org_email }}{% endif %}</div>
+    <div class="sub">{{ (report.date_begin|local) }} to {{ (report.date_end|local) }} · ID <span class="mono">{{ report.report_id }}</span>{% if report.org_email %} · {{ report.org_email }}{% endif %}</div>
     <div class="sub">Policy: {{ policy_pill(report.p) }}{% if report.sp %} sp={{ report.sp }}{% endif %} · adkim={{ report.adkim or 'r' }} · aspf={{ report.aspf or 'r' }}{% if report.pct is not none %} · pct={{ report.pct }}{% endif %}</div>
   </div>
 </div>
@@ -18,7 +18,7 @@
     <tr>
       <td class="mono">{{ r.source_ip }}</td>
       <td class="r">{{ r.count|num }}</td>
-      <td>{% if r.dmarc_pass %}<span class="pill good">✓ pass</span>{% else %}<span class="pill bad">✕ fail</span>{% endif %}</td>
+      <td>{% if r.dmarc_pass %}<span class="pill good">✓ pass</span>{% else %}<span class="pill bad">✕ fail</span>{% if r.relayed %} <span class="pill" title="Left out of stats and alerts by relay mode">relayed</span>{% endif %}{% endif %}</td>
       <td>{{ r.disposition or '–' }}{% for x in r.reasons or [] %}<div class="muted">{{ x.get('type') }} {{ x.get('comment', '') }}</div>{% endfor %}</td>
       <td><span class="{{ 'good' if r.dkim_aligned else 'bad' }}">{{ 'aligned' if r.dkim_aligned else 'not aligned' }}</span>
         {% for d in r.dkim_results or [] %}<div class="muted">{{ d.get('domain') }}{% if d.get('selector') %} ({{ d.get('selector') }}){% endif %}: {{ d.get('result') }}</div>{% endfor %}</td>

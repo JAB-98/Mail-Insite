@@ -19,7 +19,7 @@
           <div class="muted" style="font-size:12px">{{ 'SSO' if u.source == 'saml' else 'Local' }}{% if not u.active %} · <span class="pill bad">Disabled</span>{% endif %}</div></td>
         <td>{{ u.role|capitalize }}</td>
         <td>{% if u.all_customers %}All{% else %}{{ u.customers|map(attribute='name')|join(', ') or 'None' }}{% endif %}</td>
-        <td class="muted" style="white-space:nowrap">{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'Never' }}</td>
+        <td class="muted" style="white-space:nowrap">{{ (u.last_login_at|local) if u.last_login_at else 'Never' }}</td>
       </tr>
       {% endfor %}
       </tbody>

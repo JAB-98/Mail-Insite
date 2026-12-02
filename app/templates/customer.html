@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table %}
+{% from "_macros.html" import relayed_note, range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table with context %}
 {% block title %}{{ customer.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 <div class="head">
@@ -13,7 +13,7 @@
 </nav>
 {% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
 {% if s.dmarc_enabled %}
-{{ tiles(totals) }}
+{{ tiles(totals) }}{{ relayed_note(relayed) }}
 {{ volume(chart, 'DMARC volume over time') }}
 {% endif %}
 {% if s.tlsrpt_enabled and tls_total.sessions %}
@@ -55,6 +55,8 @@
     {% if s.dmarc_enabled %}<label class="check"><input type="checkbox" name="dmarc_on" {{ 'checked' if customer.dmarc_on }}> <span>Monitor DMARC for this customer's domains</span></label>{% else %}<input type="hidden" name="dmarc_on" value="{{ 'on' if customer.dmarc_on }}">{% endif %}
     {% if s.tlsrpt_enabled %}<label class="check"><input type="checkbox" name="tlsrpt_on" {{ 'checked' if customer.tlsrpt_on }}> <span>Monitor TLS-RPT for this customer's domains</span></label>{% else %}<input type="hidden" name="tlsrpt_on" value="{{ 'on' if customer.tlsrpt_on }}">{% endif %}
     <p class="muted" style="margin:0 0 8px;font-size:13px">A domain can override these on its own page.</p>
+    <label>This customer's relays <small>Optional. Used when relay mode is on (Settings): failures from these IPs, ranges, services or host names are treated as relayed for this customer's domains, on top of the global list. One per line.</small>
+      <textarea name="relay_sources" rows="3" placeholder="198.51.100.25&#10;.gateway.customer.example">{{ customer.relay_sources or '' }}</textarea></label>
     <label>Autotask company ID <small>Optional. Alert tickets for this customer's domains go to this company instead of the default in Settings.</small>
       <input type="text" name="autotask_company_id" value="{{ customer.autotask_company_id or '' }}" inputmode="numeric" pattern="[0-9]*" maxlength="30"></label>
     {% if customer.itglue_org_id %}<p class="muted" style="margin-top:0">Linked to IT Glue organisation {{ customer.itglue_org_id }}.</p>{% endif %}

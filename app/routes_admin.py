@@ -531,6 +531,27 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
 
             n = purge_raw(db)
             msg += f" {n} stored raw emails deleted." if n else ""
+    elif section == "timezone":
+        from . import timefmt
+
+        tz = (form.get("time_zone") or "").strip()
+        if tz and not timefmt.valid(tz):
+            errors.append(f"Unknown time zone: {tz}. Use a name such as Pacific/Auckland.")
+        values = {"time_zone": tz}
+        msg = f"Time zone set to {tz or timefmt.server_zone()}."
+    elif section == "relays":
+        from . import relays
+
+        parsed = relays.parse(form.get("relay_sources", ""))
+        if parsed.invalid:
+            errors.append("Not an IP address, range, service or host name: " + ", ".join(parsed.invalid[:5]))
+        values = {"relay_mode": form.get("relay_mode") == "on", "relay_sources": (form.get("relay_sources") or "").strip()[:5000],
+                  "relay_use_reasons": form.get("relay_use_reasons") == "on"}
+        if not errors:
+            app_settings.save(db, **values)
+            n = relays.recompute(db, app_settings.load(db, use_cache=False))
+            msg = f"Relay settings saved. {n} failing records are now treated as relayed." if values["relay_mode"] else "Relay mode is off."
+            return RedirectResponse(f"/settings?msg={quote(msg)}&section=relays#relays", status_code=303)
     elif section == "updates":
         values, errors = {"update_auto": form.get("update_auto") == "on"}, []
         msg = "Update settings saved."

@@ -61,6 +61,12 @@ class Settings:
     saml_auto_create: bool = True
     saml_sp_cert: str = ""
     saml_sp_key: str = ""
+    # Time zone for times shown in the app and alert messages (app/timefmt.py); "" = server default
+    time_zone: str = ""
+    # Relay mode (app/relays.py)
+    relay_mode: bool = False
+    relay_sources: str = ""  # IPs, ranges, service names or host name suffixes, one per line
+    relay_use_reasons: bool = True  # also trust receivers' forwarded / trusted_forwarder / mailing_list
     # Integrations
     itglue_api_key: str = ""
     itglue_region: str = "us"  # us | eu | au

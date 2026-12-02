@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table %}
+{% from "_macros.html" import relayed_note, range_picker, tiles, volume, passbar, policy_pill, sources_table, services_table with context %}
 {% block title %}{{ domain.name }} · {{ s.app_name }}{% endblock %}
 {% block content %}
 {% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
@@ -20,7 +20,7 @@
   {{ range_picker(range) }}
 </div>
 {% if dmarc_on %}
-{{ tiles(totals) }}
+{{ tiles(totals) }}{{ relayed_note(relayed) }}
 {{ volume(chart) }}
 <div class="card">
   <h2>Top senders</h2>
@@ -78,7 +78,7 @@
       <thead><tr><th>Period</th><th>Reporter</th><th class="r">Messages</th><th></th></tr></thead>
       <tbody>
       {% for r in reports %}
-      <tr><td>{{ r.date_begin.strftime('%Y-%m-%d') }}</td><td>{{ r.org_name }}</td><td class="r">{{ r.message_count|num }}</td><td><a href="/reports/{{ r.id }}">Details</a></td></tr>
+      <tr><td>{{ (r.date_begin|local('%Y-%m-%d')) }}</td><td>{{ r.org_name }}</td><td class="r">{{ r.message_count|num }}</td><td><a href="/reports/{{ r.id }}">Details</a></td></tr>
       {% endfor %}
       </tbody>
     </table></div>

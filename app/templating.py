@@ -7,8 +7,9 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
-from . import config, stats
+from . import config, stats, timefmt
 from . import db as dbmod
 from . import settings as app_settings
 
@@ -39,9 +40,22 @@ def pct_class(v):
     return "bad"
 
 
-templates.env.filters.update(pct=fmt_pct, num=fmt_int, pct_class=pct_class)
+@pass_context
+def fmt_local(ctx, value, pattern: str = timefmt.FMT):
+    """{{ some_utc_time|local }}: the time in the zone chosen in Settings."""
+    return timefmt.fmt(value, ctx.get("s"), pattern)
+
+
+@pass_context
+def zone_label(ctx) -> str:
+    return timefmt.zone_name(ctx.get("s"))
+
+
+templates.env.filters.update(pct=fmt_pct, num=fmt_int, pct_class=pct_class, local=fmt_local)
 templates.env.globals.update(
     RANGES=list(stats.RANGES),
+    zone_label=zone_label,
+    DOMAIN_SORTS=stats.DOMAIN_SORTS,
     BUILD={
         "version": config.APP_VERSION,
         "commit": config.BUILD_COMMIT[:7],
@@ -70,6 +84,10 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     ctx.setdefault("me", getattr(request.state, "user_obj", None))
     ctx.setdefault("ALERT_RULES", _alert_rules())
     ctx.setdefault("open_alert_count", _open_alerts(request))
+    if name == "settings.html":
+        ctx.setdefault("NOW", datetime.now(timezone.utc))
+        ctx.setdefault("server_zone", timefmt.server_zone())
+        ctx.setdefault("time_zones", timefmt.all_zones())
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 

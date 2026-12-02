@@ -386,3 +386,19 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .chart .axis { font-size: 12px; }
 /* sidebar footer buttons share the row */
 .side-actions > .theme-toggle, .side-actions > form.logout { flex: 1 1 0; min-width: 0; }
+/* domains list: search and sorting */
+.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+.list-head h2 { flex: 1 1 auto; }
+.list-head .count { font-weight: 500; font-size: 13px; margin-left: 4px; }
+form.search { position: relative; flex: 0 1 320px; min-width: 200px; margin: 0; }
+form.search .ico { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ink-3); pointer-events: none; }
+form.search input[type=search] { width: 100%; padding-left: 34px; }
+th.sortable a { color: inherit; display: inline-flex; align-items: center; gap: 4px; }
+th.sortable a:hover { color: var(--ink); text-decoration: none; }
+th.sortable.r a { justify-content: flex-end; }
+.sort-ind { font-size: 9px; opacity: .45; }
+th.sorted { color: var(--ink); }
+th.sorted .sort-ind { opacity: 1; color: var(--accent); }
+a.quiet { color: inherit; }
+@media (max-width: 640px) { form.search { flex: 1 1 100%; } .list-head .seg { width: 100%; } }
+.alert.relayed { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--accent-soft); font-size: 13px; }

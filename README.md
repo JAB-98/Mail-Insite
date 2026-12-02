@@ -278,6 +278,17 @@ behind a load balancer, add its address.
 
 **Updates** are signed; see below.
 
+## Relay mode
+
+Mail relayed through a gateway (Mimecast, Proofpoint, a smart host), a forwarder or a
+mailing list often fails DMARC at the final receiver although the sender is genuine.
+Turn on relay mode in Settings, Mail and certificate, and list your relays one per
+line: IPs, ranges (CIDR), service names or reverse DNS suffixes. Customers can add their
+own on the customer page. Failures from those relays, and failures the receiver marked
+as `forwarded`, `trusted_forwarder` or `mailing_list`, are left out of pass rates,
+failure counts and alerts, and shown separately. Passing mail is never affected.
+New reports are checked every 15 minutes.
+
 ## IT Glue
 
 Add an IT Glue API key (read-only is enough) and its data centre under Settings,

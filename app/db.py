@@ -50,6 +50,8 @@ _NEW_COLUMNS = [
     ("customers", "cloudflare_api_token", "TEXT"),
     ("customers", "autotask_company_id", "VARCHAR(30)"),
     ("customers", "dmarc_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("records", "relayed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("customers", "relay_sources", "TEXT"),
     ("customers", "tlsrpt_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("domains", "dmarc_on", "BOOLEAN"),
     ("domains", "tlsrpt_on", "BOOLEAN"),

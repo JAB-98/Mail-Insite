@@ -14,6 +14,10 @@
 </div>
 {%- endmacro %}
 
+{% macro relayed_note(r) -%}
+{% if r and r.messages %}<div class="alert relayed" role="note"><strong>{{ r.messages|num }}</strong> failing messages came through relays or forwarders and are left out of these numbers (relay mode).{% if me and me.has_role('admin') %} <a href="/settings?tab=general#relays">Relay settings</a>{% endif %}</div>{% endif %}
+{%- endmacro %}
+
 {% macro passbar(t) -%}
 {% if t.messages %}<span class="bar" aria-hidden="true"><i class="{{ 'full' if t.passed == t.messages }}" style="width: {{ (100 * t.passed / t.messages)|round(1) }}%"></i></span>{% endif %}<span class="{{ t.pass_pct|pct_class }}">{{ t.pass_pct|pct }}</span>
 {%- endmacro %}

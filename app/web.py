@@ -134,17 +134,25 @@ def _range(request: Request) -> tuple[str, object]:
 def overview(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
     scope = access.domain_scope(request, db)
-    rows = stats.domain_table(db, since, scope)
     grouped = request.query_params.get("group") == "customer"
+    qp = request.query_params
+    tls = stats.tls_by_domain(db, since)
+    search = (qp.get("q") or "")[:100]
+    direction = {"asc": False, "desc": True}.get(qp.get("dir", ""))
+    rows, sort, desc = stats.filter_sort_domains(stats.domain_table(db, since, scope), search, qp.get("sort", ""), direction, tls)
     return render(
         request,
         "overview.html",
         range=rkey,
         totals=stats.totals(db, since, scope),
+        relayed=stats.relayed_totals(db, since, scope),
         chart=volume_chart(stats.daily_series(db, since, scope)),
         tls_total=stats.tls_totals(db, since, scope),
-        tls=stats.tls_by_domain(db, since),
+        tls=tls,
         rows=rows,
+        search=search,
+        sort=sort,
+        desc=desc,
         groups=stats.customer_groups(db, rows) if grouped else None,
         grouped=grouped,
         has_customers=db.scalar(select(func.count(Customer.id))) > 0,
@@ -174,6 +182,7 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
         flash=request.query_params.get("msg"),
         latest=latest,
         totals=stats.totals(db, since, ids),
+        relayed=stats.relayed_totals(db, since, ids),
         chart=volume_chart(stats.daily_series(db, since, ids)),
         sources=sources,
         infos=infos,

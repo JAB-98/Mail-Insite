@@ -32,7 +32,7 @@
       <td>{{ sev(a) }}</td>
       <td><strong>{{ a.title }}</strong>{% if a.detail %}<div class="muted" style="font-size:12px;white-space:pre-line">{{ a.detail }}</div>{% endif %}</td>
       <td>{{ where(a) }}</td>
-      <td class="muted" style="white-space:nowrap">{{ a.first_seen.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td class="muted" style="white-space:nowrap">{{ (a.first_seen|local) }}</td>
       <td>{{ delivery(a) }}</td>
       <td>{% if me and me.has_role('editor') %}<form method="post" action="/alerts/{{ a.id }}/resolve"><button class="link" style="color:inherit" title="Hide it for a week unless it clears and comes back">Dismiss</button></form>{% endif %}</td>
     </tr>
@@ -52,8 +52,8 @@
       <td>{{ sev(a) }}</td>
       <td>{{ a.title }}{% if a.detail and a.resolved_by == 'event' %}<details><summary style="font-size:12px">Details</summary><div class="muted" style="font-size:12px;white-space:pre-line">{{ a.detail }}</div></details>{% endif %}</td>
       <td>{{ where(a) }}</td>
-      <td class="muted" style="white-space:nowrap">{{ a.first_seen.strftime('%Y-%m-%d %H:%M') }}</td>
-      <td class="muted" style="font-size:12px">{{ {'event': 'One-off event', 'cleared': 'Cleared', 'user': 'Dismissed'}.get(a.resolved_by, a.resolved_by or '') }}{% if a.resolved_by != 'event' %}<div>{{ a.resolved_at.strftime('%Y-%m-%d %H:%M') }}</div>{% endif %}</td>
+      <td class="muted" style="white-space:nowrap">{{ (a.first_seen|local) }}</td>
+      <td class="muted" style="font-size:12px">{{ {'event': 'One-off event', 'cleared': 'Cleared', 'user': 'Dismissed'}.get(a.resolved_by, a.resolved_by or '') }}{% if a.resolved_by != 'event' %}<div>{{ (a.resolved_at|local) }}</div>{% endif %}</td>
       <td>{{ delivery(a) }}</td>
     </tr>
     {% endfor %}

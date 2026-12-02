@@ -83,7 +83,7 @@ _AGG = (
 
 
 def _filtered(stmt, since: datetime | None, domain_ids: list[int] | None):
-    stmt = stmt.select_from(Record).join(Report, Record.report_pk == Report.id)
+    stmt = stmt.select_from(Record).join(Report, Record.report_pk == Report.id).where(Record.relayed.is_(False))
     if since is not None:
         stmt = stmt.where(Report.date_begin >= since)
     if domain_ids is not None:
@@ -93,6 +93,16 @@ def _filtered(stmt, since: datetime | None, domain_ids: list[int] | None):
 
 def _totals(row) -> Totals:
     return Totals(*(int(v or 0) for v in row[-7:]))
+
+
+def relayed_totals(db: Session, since=None, domain_ids=None) -> Totals:
+    """Failing messages left out because relay mode marked them as relayed."""
+    stmt = select(*_AGG).select_from(Record).join(Report, Record.report_pk == Report.id).where(Record.relayed.is_(True))
+    if since is not None:
+        stmt = stmt.where(Report.date_begin >= since)
+    if domain_ids is not None:
+        stmt = stmt.where(Report.domain_id.in_(domain_ids or [-1]))
+    return _totals(db.execute(stmt).one())
 
 
 def totals(db: Session, since=None, domain_ids=None) -> Totals:
@@ -129,6 +139,44 @@ def domain_table(db: Session, since=None, domain_ids=None) -> list[DomainRow]:
     ]
     rows.sort(key=lambda r: (-r.totals.messages, r.domain.name))
     return rows
+
+
+# Columns the domains list can sort by; the value is the default direction (True = descending).
+DOMAIN_SORTS = {"domain": False, "customer": False, "policy": False, "messages": True, "pass": False,
+                "dkim": False, "spf": False, "fail": True, "tls": False, "last": True}
+_POLICY_ORDER = {"reject": 0, "quarantine": 1, "none": 2}
+
+
+def filter_sort_domains(rows: list[DomainRow], q: str = "", sort: str = "", desc: bool | None = None,
+                        tls: dict | None = None) -> tuple[list[DomainRow], str, bool]:
+    """Search (domain or customer name contains q) and sort the domains list.
+    Returns the rows plus the sort key and direction actually used."""
+    q = (q or "").strip().lower()
+    if q:
+        rows = [r for r in rows if q in r.domain.name or (r.domain.customer and q in r.domain.customer.name.lower())]
+    if sort not in DOMAIN_SORTS:
+        return rows, "", True  # default order: most mail first
+    desc = DOMAIN_SORTS[sort] if desc is None else desc
+    tls = tls or {}
+
+    def num(v):  # None (no data) always sorts last
+        return (v is None, -(v or 0) if desc else (v or 0))
+
+    keys = {
+        "domain": lambda r: r.domain.name,
+        "customer": lambda r: ((r.domain.customer is None), (r.domain.customer.name.lower() if r.domain.customer else ""), r.domain.name),
+        "policy": lambda r: (_POLICY_ORDER.get(r.policy or "", 9), r.domain.name),
+        "messages": lambda r: num(r.totals.messages),
+        "pass": lambda r: num(r.totals.pass_pct),
+        "dkim": lambda r: num(r.totals.dkim_pct),
+        "spf": lambda r: num(r.totals.spf_pct),
+        "fail": lambda r: num(r.totals.failed),
+        "tls": lambda r: num(tls[r.domain.id].success_pct if r.domain.id in tls else None),
+        "last": lambda r: num(r.last_report.timestamp() if r.last_report else None),
+    }
+    text = sort in ("domain", "customer", "policy")
+    rows = sorted(rows, key=keys[sort], reverse=desc if text else False)
+    return rows, sort, desc
 
 
 @dataclass

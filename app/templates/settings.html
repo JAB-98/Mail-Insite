@@ -7,7 +7,7 @@
 {%- endmacro %}
 {% block content %}
 {% set TABS = [('general', 'Mail and certificate'), ('signin', 'Sign-in and SSO'), ('integrations', 'Integrations'), ('alerts', 'Alerts'), ('privacy', 'Privacy and API'), ('updates', 'Updates' ~ (' (new)' if upd.available else ''))] %}
-{% set TAB_OF = {'mail': 'general', 'brand': 'general', 'tls': 'general', 'access': 'signin', 'saml': 'signin',
+{% set TAB_OF = {'mail': 'general', 'relays': 'general', 'timezone': 'general', 'brand': 'general', 'tls': 'general', 'access': 'signin', 'saml': 'signin',
                  'integrations': 'integrations', 'tunnel': 'integrations', 'alerts': 'alerts', 'email': 'alerts',
                  'autotask': 'alerts', 'privacy': 'privacy', 'api': 'privacy', 'api-token': 'privacy', 'updates': 'updates'} %}
 {% set tab = tab if (tab is defined and tab in TAB_OF.values()) else TAB_OF.get(section, 'general') %}
@@ -27,6 +27,23 @@
       <p class="muted">Addresses now: {% if s.dmarc_enabled %}<code>{{ s.dmarc_address or s.dmarc_mailbox ~ '@*' }}</code>{% endif %} {% if s.tlsrpt_enabled %}<code>{{ s.tlsrpt_address or s.tlsrpt_mailbox ~ '@*' }}</code>{% endif %}</p>
       <button class="primary">Save</button>
     </form>
+    <form class="card stack" id="timezone" method="post" action="/settings/timezone">
+      <h2>Time zone</h2>
+      <p class="muted" style="margin-top:0">Times on every page, in alert emails and in Autotask tickets are shown in this zone. Reports are stored in UTC either way.</p>
+      <label>Time zone <small>Now {{ (NOW|local('%Y-%m-%d %H:%M %Z')) }}. Leave blank to use the server's zone ({{ server_zone }}).</small>
+        <input type="text" name="time_zone" value="{{ s.time_zone }}" list="tz-list" placeholder="{{ server_zone }}" autocomplete="off" spellcheck="false"></label>
+      <datalist id="tz-list">{% for z in time_zones %}<option value="{{ z }}">{% endfor %}</datalist>
+      <button class="primary">Save</button>
+    </form>
+    <form class="card stack" id="relays" method="post" action="/settings/relays">
+      <h2>Relay mode</h2>
+      <p class="muted" style="margin-top:0">Mail that goes through a relay, gateway, forwarder or mailing list often fails DMARC at the final receiver even when the sender is genuine. Relay mode leaves those failures out of pass rates, failure counts and alerts, and shows them separately as "relayed". Passing mail is never affected.</p>
+      <label class="check"><input type="checkbox" name="relay_mode" {{ 'checked' if s.relay_mode }}> <span>Turn on relay mode</span></label>
+      <label>Your relays <small>One per line: an IP address (203.0.113.10), a range (203.0.113.0/24), a service name (Mimecast, Proofpoint, Barracuda, Microsoft 365…) or a host name suffix matched against reverse DNS (.relay.example.net). Customers can add their own on the customer page.</small>
+        <textarea name="relay_sources" rows="4" placeholder="203.0.113.0/24&#10;mimecast&#10;.smtp.example.net">{{ s.relay_sources }}</textarea></label>
+      <label class="check"><input type="checkbox" name="relay_use_reasons" {{ 'checked' if s.relay_use_reasons }}> <span>Also ignore failures the receiver marked as forwarded<small>Receivers can say why they overrode DMARC: forwarded, trusted forwarder or mailing list.</small></span></label>
+      <button class="primary">Save</button>
+    </form>
     <form class="card stack" id="brand" method="post" action="/settings/brand" enctype="multipart/form-data">
       <h2>Branding</h2>
       {{ brand_fields(s) }}
@@ -41,7 +58,7 @@
         <dl>
           <dt>Name</dt><dd>{{ cert.names|join(', ') or cert.subject }}</dd>
           <dt>Issuer</dt><dd>{% if cert.self_signed %}<span class="pill warn">Self-signed</span>{% elif cert.is_letsencrypt %}<span class="pill good">Let's Encrypt</span> {% endif %}<span class="muted">{{ cert.issuer }}</span></dd>
-          <dt>Expires</dt><dd class="{{ 'bad' if cert.days_left < 14 else '' }}">{{ cert.not_after.strftime('%Y-%m-%d') }} ({{ cert.days_left }} days)</dd>
+          <dt>Expires</dt><dd class="{{ 'bad' if cert.days_left < 14 else '' }}">{{ (cert.not_after|local('%Y-%m-%d')) }} ({{ cert.days_left }} days)</dd>
         </dl>
       {% else %}<p class="muted">No certificate yet.</p>{% endif %}
       </div>
@@ -54,7 +71,7 @@
         <form method="post" action="/settings/tls/self-signed"><button>New self-signed certificate</button></form>
       </div>
       {% if s.le_last_run %}
-      <details style="margin-top:12px" {{ 'open' if not s.le_last_ok }}><summary>Last Let's Encrypt run: {{ s.le_last_run.replace('T', ' ') }} UTC, {{ 'succeeded' if s.le_last_ok else 'failed' }}</summary><pre class="log">{{ s.le_last_output }}</pre></details>
+      <details style="margin-top:12px" {{ 'open' if not s.le_last_ok }}><summary>Last Let's Encrypt run: {{ (s.le_last_run|local) }}, {{ 'succeeded' if s.le_last_ok else 'failed' }}</summary><pre class="log">{{ s.le_last_output }}</pre></details>
       {% endif %}
       <p class="muted" style="margin-bottom:0">Let's Encrypt certificates are checked twice a day and renewed 30 days before expiry. The SMTP server reloads the new certificate automatically.</p>
     </div>
@@ -175,7 +192,7 @@
       </div>
     </details>
     <button class="primary">Save</button>
-    <p class="muted" style="margin-bottom:0">Last DNS check: {{ s.jobs_last_dns.replace('T', ' ')[:16] or 'not yet' }} · Last alert run: {{ s.jobs_last_alerts.replace('T', ' ')[:16] or 'not yet' }} (UTC)</p>
+    <p class="muted" style="margin-bottom:0">Last DNS check: {{ (s.jobs_last_dns|local) or 'not yet' }} · Last alert run: {{ (s.jobs_last_alerts|local) or 'not yet' }}</p>
   </form>
   <div>
     <form class="card stack" method="post" action="/settings/email">
@@ -271,7 +288,7 @@
       <dl class="kv">
         <dt>Running</dt><dd class="mono">{{ upd.version }}{% if upd.commit %} ({{ upd.commit[:7] }}){% endif %}</dd>
         <dt>Latest</dt><dd class="mono">{% if s.update_latest_version %}{{ s.update_latest_version }}{% if s.update_latest_commit %} ({{ s.update_latest_commit[:7] }}){% endif %}{% else %}not checked yet{% endif %}</dd>
-        {% if s.update_checked_at %}<dt>Checked</dt><dd>{{ s.update_checked_at.replace('T', ' ')[:16] }} UTC</dd>{% endif %}
+        {% if s.update_checked_at %}<dt>Checked</dt><dd>{{ (s.update_checked_at|local) }}</dd>{% endif %}
       </dl>
       {% if s.update_error %}<p class="muted">Last check failed: {{ s.update_error }}</p>{% endif %}
       {% if upd.available %}<div class="alert" role="status" style="margin:8px 0">{{ upd.available }}{% if s.update_latest_message %}<br><small>Latest change: {{ s.update_latest_message }}</small>{% endif %} <a href="https://github.com/{{ upd.repo }}/blob/main/CHANGELOG.md" rel="noopener">What's new</a></div>{% endif %}
@@ -286,7 +303,7 @@
         <label class="check"><input type="checkbox" name="update_auto" {{ 'checked' if s.update_auto }} onchange="this.form.submit()"> <span>Install new versions automatically<small>Checked daily. Only signed releases are installed, after their signature and SHA-256 are checked.</small></span></label>
       </form>
       {% if upd.status.state != 'idle' %}
-      <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ upd.status.at.replace('T', ' ')[:16] }} UTC</span>{% endif %}</p>
+      <p style="margin:8px 0 4px">Last update: <strong id="upd-state">{{ {'requested': 'starting', 'running': 'running', 'ok': 'finished', 'failed': 'failed'}.get(upd.status.state, upd.status.state) }}</strong>{% if upd.status.at %} · <span class="muted">{{ (upd.status.at|local) }}</span>{% endif %}</p>
       <details {{ 'open' if upd.status.state in ('requested', 'running', 'failed') }}><summary>Update log</summary><pre class="err" id="upd-log" style="max-height:260px;overflow:auto">{{ upd.status.log }}</pre></details>
       {% if upd.status.state in ('requested', 'running') %}
       <script>

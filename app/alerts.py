@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
-from . import certs, dns_watch, notify
+from . import certs, dns_watch, notify, timefmt
 from .models import Alert, DnsChange, Domain, IncomingMessage, Record, Report, TlsPolicy, TlsReport
 from .settings import Settings
 
@@ -76,7 +76,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
             if m.status == "error":
                 out.append(Candidate(f"ingest:{m.id}", "ingest", "warning",
                                      f"Report import failed: {(m.subject or 'message')[:120]}",
-                                     f"From {m.mail_from or '?'} ({m.peer or '?'}), received {m.received_at:%Y-%m-%d %H:%M} UTC.\n"
+                                     f"From {m.mail_from or '?'} ({m.peer or '?'}), received {timefmt.fmt(m.received_at, s, with_zone=True)}.\n"
                                      f"Error: {m.error or 'unknown'}", event=True))
         if rows:
             marks["alerts_last_ingest_id"] = rows[-1].id
@@ -118,7 +118,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
     if s.rule_on("pass"):
         since = now - timedelta(days=s.alert_pass_days or 7)
         q = select(Report.domain_id, func.sum(Record.count), func.sum(_case_pass()))
-        q = q.join(Record, Record.report_pk == Report.id).where(Report.date_begin >= since).group_by(Report.domain_id)
+        q = q.join(Record, Record.report_pk == Report.id).where(Report.date_begin >= since, Record.relayed.is_(False)).group_by(Report.domain_id)
         for did, total, passed in db.execute(q):
             total, passed = int(total or 0), int(passed or 0)
             if total >= (s.alert_min_messages or 0) and total:
@@ -184,7 +184,7 @@ def _failing_senders(db: Session, s: Settings, now: datetime, by_id: dict) -> li
 
     since = now - timedelta(days=3)
     q = (select(Report.domain_id, Record.source_ip, func.sum(Record.count), func.sum(_case_pass()))
-         .join(Record, Record.report_pk == Report.id).where(Report.date_begin >= since)
+         .join(Record, Record.report_pk == Report.id).where(Report.date_begin >= since, Record.relayed.is_(False))
          .group_by(Report.domain_id, Record.source_ip))
     per_domain: dict[int, list] = {}
     for did, ip, total, passed in db.execute(q):
@@ -288,7 +288,7 @@ def deliver(db: Session, s: Settings, new: list[Alert], resolved: list[Alert]) -
                     for a in closing:
                         try:
                             at.add_note(a.autotask_ticket_id, "Resolved",
-                                        f"{s.app_name}: this alert cleared at {a.resolved_at:%Y-%m-%d %H:%M} UTC.")
+                                        f"{s.app_name}: this alert cleared at {timefmt.fmt(a.resolved_at, s, with_zone=True)}.")
                         except notify.NotifyError as exc:
                             log.warning("Autotask note failed: %s", exc)
             except notify.NotifyError as exc:
@@ -304,7 +304,7 @@ def ticket_text(s: Settings, a: Alert) -> str:
         lines.append(f"Domain: {a.domain.name}")
     if a.customer is not None:
         lines.append(f"Customer: {a.customer.name}")
-    lines += [f"Severity: {a.severity}", f"First seen: {a.first_seen:%Y-%m-%d %H:%M} UTC", f"Details: {_link(s, a)}"]
+    lines += [f"Severity: {a.severity}", f"First seen: {timefmt.fmt(a.first_seen, s, with_zone=True)}", f"Details: {_link(s, a)}"]
     return "\n".join(lines)
 
 

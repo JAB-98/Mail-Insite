@@ -126,6 +126,7 @@ class Customer(Base):
     autotask_company_id: Mapped[str | None] = mapped_column(String(30))  # alerts open tickets here
     dmarc_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor DMARC for its domains
     tlsrpt_on: Mapped[bool] = mapped_column(default=True, server_default="1")  # monitor TLS-RPT for its domains
+    relay_sources: Mapped[str | None] = mapped_column(Text)  # this customer's relays (app/relays.py)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     domains: Mapped[list["Domain"]] = relationship(back_populates="customer")
@@ -242,6 +243,8 @@ class Record(Base):
     dkim_results: Mapped[list | None] = mapped_column(JSON)
     spf_results: Mapped[list | None] = mapped_column(JSON)
     reasons: Mapped[list | None] = mapped_column(JSON)
+    # Relay mode: a failure caused by a relay or forwarder, left out of stats and alerts (app/relays.py)
+    relayed: Mapped[bool] = mapped_column(default=False, server_default="0", index=True)
 
     report: Mapped[Report] = relationship(back_populates="records")
 

@@ -100,6 +100,14 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 log.exception("Sender look-ups failed")
                 alerts.record_job_error("Sender look-ups", f"{exc.__class__.__name__}: {exc}")
             try:
+                from . import relays
+
+                relays.recompute(db, app_settings.load(db, use_cache=False))
+            except Exception as exc:
+                db.rollback()
+                log.exception("Relay marking failed")
+                alerts.record_job_error("Relay mode", f"{exc.__class__.__name__}: {exc}")
+            try:
                 from .ingest import purge_raw
 
                 s = app_settings.load(db, use_cache=False)
