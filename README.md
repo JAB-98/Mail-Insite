@@ -64,7 +64,11 @@ For anyone with Reid for a name it costs $7 per company
   checkers for **SPF** (lookup count, void lookups, include tree, flattened
   ranges), **DKIM** (common and seen selectors, key size), **BIMI** (logo,
   certificate, DMARC enforcement) and **MTA-STS** (record, policy file, MX match,
-  with a policy builder).
+  with a policy builder). Generators for every record: **SPF** (pick the sending
+  services, prefilled from the current record and the senders seen in reports,
+  with a lookup count), **DKIM** (Microsoft 365 CNAMEs, Google, or any selector
+  and public key), **BIMI** and **MTA-STS** (DNS record plus policy file, MX
+  hosts filled from the last DNS check).
 * **Sender identification**: every sending IP is named by reverse DNS, network
   owner (Team Cymru) and DKIM signer, grouped into services (Microsoft 365, Google
   Workspace, Mailchimp, SendGrid, Amazon SES and about 20 more), with a plain

@@ -580,3 +580,10 @@ button.danger:hover { filter: brightness(.95); }
 /* Hygiene page */
 .hy-table td.c, .hy-table th.c { text-align: center; }
 .hy-yes { color: var(--good-ink); font-weight: 700; } .hy-no { color: var(--bad-ink); font-weight: 700; }
+.svc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; padding: 4px 0; }
+.svc-grid .check small { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; overflow-wrap: anywhere; }
+form.gen label.check { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+form.gen label.check input { display: inline-block; width: auto; flex: none; margin: 3px 0 0; }
+form.gen fieldset { margin: 0 0 14px; }
+@media (max-width: 640px) { .svc-grid { grid-template-columns: 1fr; } }
+.gen-rec + .gen-rec { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }

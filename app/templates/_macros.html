@@ -129,12 +129,10 @@
 <nav class="tabs" aria-label="Record type">
   {% if s.dmarc_enabled %}<a href="/tools/{{ action }}{{ q }}" class="{{ 'on' if current == 'dmarc' }}">DMARC</a>{% endif %}
   {% if s.tlsrpt_enabled %}<a href="/tools/tlsrpt/{{ action }}{{ q }}" class="{{ 'on' if current == 'tlsrpt' }}">TLS-RPT</a>{% endif %}
-  {% if action == 'check' %}
-  <a href="/tools/spf/check{{ q }}" class="{{ 'on' if current == 'spf' }}">SPF</a>
-  <a href="/tools/dkim/check{{ q }}" class="{{ 'on' if current == 'dkim' }}">DKIM</a>
-  <a href="/tools/bimi/check{{ q }}" class="{{ 'on' if current == 'bimi' }}">BIMI</a>
-  <a href="/tools/mta-sts/check{{ q }}" class="{{ 'on' if current == 'mtasts' }}">MTA-STS</a>
-  {% endif %}
+  <a href="/tools/spf/{{ action }}{{ q }}" class="{{ 'on' if current == 'spf' }}">SPF</a>
+  <a href="/tools/dkim/{{ action }}{{ q }}" class="{{ 'on' if current == 'dkim' }}">DKIM</a>
+  <a href="/tools/bimi/{{ action }}{{ q }}" class="{{ 'on' if current == 'bimi' }}">BIMI</a>
+  <a href="/tools/mta-sts/{{ action }}{{ q }}" class="{{ 'on' if current == 'mtasts' }}">MTA-STS</a>
 </nav>
 {%- endmacro %}
 

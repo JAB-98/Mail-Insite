@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tool_tabs %}
+{% set titles = {'spf': 'Generate an SPF record', 'dkim': 'Generate DKIM records', 'bimi': 'Generate a BIMI record', 'mtasts': 'Generate MTA-STS'} %}
+{% set subs = {
+  'spf': 'Pick the services that send mail for the domain. Senders seen in this domain\'s reports and its current record are filled in for you.',
+  'dkim': 'DKIM keys are made by the service that signs your mail. Pick it to get the exact DNS records, or paste a public key.',
+  'bimi': 'Shows your logo in supporting inboxes. Needs DMARC at quarantine or reject and an SVG Tiny PS logo; Gmail and Apple also need a mark certificate (VMC or CMC).',
+  'mtasts': 'Tells sending servers to require TLS when delivering to your MX hosts. Publish the DNS records and serve the policy file over HTTPS.'} %}
+{% block title %}{{ titles[kind] }} · {{ s.app_name }}{% endblock %}
+{% macro rec(type, name, value, id) -%}
+<div class="gen-rec">
+  <table class="kv"><tbody>
+    <tr><th>Type</th><td class="mono">{{ type }}</td></tr>
+    <tr><th>Name</th><td class="mono"><span id="{{ id }}-n">{{ name }}</span> <button type="button" class="copy" data-copy="{{ id }}-n">Copy</button></td></tr>
+    <tr><th>Value</th><td><pre class="record" id="{{ id }}-v">{{ value }}</pre><button type="button" class="copy" data-copy="{{ id }}-v">Copy</button></td></tr>
+  </tbody></table>
+</div>
+{%- endmacro %}
+{% block content %}
+{{ tool_tabs('generate', kind, domain, s) }}
+<div class="head"><div><h1>{{ titles[kind] }}</h1><div class="sub">{{ subs[kind] }}</div></div></div>
+<div class="grid2">
+  <form class="card gen stack" method="get" id="gen">
+    <label>Domain<input type="text" name="domain" value="{{ domain }}" placeholder="example.com"></label>
+    {% if kind == 'spf' %}
+      <input type="hidden" name="built" value="1">
+      {% if prefilled %}<p class="muted" style="margin:0;font-size:13px">Added from this domain's reports: {{ prefilled|join(', ') }}.</p>{% endif %}
+      <fieldset class="alert-groups"><legend>Services that send as this domain</legend>
+        <div class="svc-grid">{% for x in providers %}<label class="check"><input type="checkbox" name="svc" value="{{ x.key }}" {{ 'checked' if x.key in picked }}> <span>{{ x.name }}<small class="mono">{{ x.spf }}</small></span></label>{% endfor %}</div>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="mx" {{ 'checked' if mx }}> <span>The domain's own MX servers send mail (mx)</span></label>
+      <label class="check"><input type="checkbox" name="a" {{ 'checked' if a }}> <span>The domain's web server sends mail (a)</span></label>
+      <label>Other IP addresses or ranges <small>One per line, IPv4 or IPv6, for example a firewall or on-premises server.</small><textarea name="ips" rows="3" placeholder="203.0.113.10&#10;2001:db8::/48">{{ ips }}</textarea></label>
+      <label>Other includes <small>One per line, without "include:".</small><textarea name="includes" rows="2" placeholder="spf.example-crm.com">{{ includes }}</textarea></label>
+      <label>Everything else
+        <select name="all">{% for v, l in [('-all', '-all: fail (recommended once complete)'), ('~all', '~all: soft fail (while testing)'), ('?all', '?all: neutral (not recommended)')] %}<option value="{{ v }}" {{ 'selected' if qual == v }}>{{ l }}</option>{% endfor %}</select></label>
+    {% elif kind == 'dkim' %}
+      <label>Who signs the mail
+        <select name="provider">{% for v, l in [('m365', 'Microsoft 365'), ('google', 'Google Workspace'), ('custom', 'Another service or my own server')] %}<option value="{{ v }}" {{ 'selected' if provider == v }}>{{ l }}</option>{% endfor %}</select></label>
+      {% if provider == 'm365' %}
+        <label>Microsoft 365 tenant <small>The part before .onmicrosoft.com, for example contoso.</small><input type="text" name="tenant" value="{{ tenant }}" placeholder="contoso"></label>
+      {% else %}
+        <label>Selector {% if seen %}<small>Seen in reports: {{ seen|join(', ') }}</small>{% endif %}<input type="text" name="selector" value="{{ selector }}" placeholder="{{ 'google' if provider == 'google' else 'default' }}"></label>
+        <label>Key type<select name="keytype"><option value="rsa" {{ 'selected' if keytype != 'ed25519' }}>RSA (use 2048-bit)</option><option value="ed25519" {{ 'selected' if keytype == 'ed25519' }}>Ed25519</option></select></label>
+        <label>Public key <small>{% if provider == 'google' %}Google Admin, Apps, Gmail, Authenticate email: generate a new record and paste the p= value or the whole record.{% else %}From the sending service, or the public key of the key pair your server signs with. The private key never goes here.{% endif %}</small>
+          <textarea name="key" rows="4" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA…">{{ key }}</textarea></label>
+      {% endif %}
+    {% elif kind == 'bimi' %}
+      <label>Logo URL <small>HTTPS link to an SVG Tiny PS file.</small><input type="url" name="logo" value="{{ logo }}" placeholder="https://example.com/logo.svg"></label>
+      <label>Mark certificate URL (a=) <small>Optional. HTTPS link to the VMC or CMC .pem file.</small><input type="url" name="vmc" value="{{ vmc }}" placeholder="https://example.com/vmc.pem"></label>
+    {% elif kind == 'mtasts' %}
+      <label>Mode
+        <select name="mode">{% for v, l in [('testing', 'testing: report problems, still deliver'), ('enforce', 'enforce: refuse delivery without valid TLS'), ('none', 'none: turn the policy off')] %}<option value="{{ v }}" {{ 'selected' if mode == v }}>{{ l }}</option>{% endfor %}</select></label>
+      <label>MX hosts <small>One per line. Filled from the domain's last DNS check; wildcards like *.mail.protection.outlook.com work.</small><textarea name="mx" rows="3">{{ mx }}</textarea></label>
+      <label>Max age (seconds) <small>How long senders cache the policy. 604800 is a week.</small><input type="number" name="max_age" value="{{ max_age }}" min="86400" max="31557600"></label>
+    {% endif %}
+    <button class="primary">Update</button>
+  </form>
+  <div>
+    <div class="card">
+      <h2>DNS record{{ 's' if kind in ['dkim', 'mtasts'] }}</h2>
+      {% if kind == 'spf' %}
+        {{ rec('TXT', domain or 'example.com', record, 'spf') }}
+        <ul class="findings">
+          {% if lookups > 10 %}<li><span class="pill bad">✕ error</span> <span>About {{ lookups }} DNS lookups before counting nested includes: over the limit of 10, so receivers will fail SPF. Remove services you no longer use or use a single relay.</span></li>
+          {% elif lookups > 7 %}<li><span class="pill warn">! warning</span> <span>{{ lookups }} lookups at the top level; nested includes add more (limit 10). Check it after publishing.</span></li>
+          {% else %}<li><span class="pill good">✓ ok</span> <span>{{ lookups }} lookup{{ 's' if lookups != 1 }} at the top level (limit 10, nested includes add more).</span></li>{% endif %}
+          {% if qual != '-all' %}<li><span class="pill warn">! warning</span> <span>Switch to -all once every sender is listed.</span></li>{% endif %}
+          <li><span class="pill">i info</span> <span>A domain must have only one SPF record. Replace the existing one rather than adding a second.</span></li>
+        </ul>
+      {% elif kind == 'dkim' %}
+        {% for t, n, v in records %}{{ rec(t, n, v, 'dk' ~ loop.index) }}{% else %}<p class="muted" style="margin:0">{{ 'Enter the domain.' if not domain else 'Paste the public key to build the record.' }}</p>{% endfor %}
+        {% if provider == 'm365' and records %}<p class="muted" style="margin-bottom:0">Then in Microsoft Defender, Email authentication settings, DKIM, turn on signing for {{ domain }}. Microsoft rotates between the two selectors.</p>{% endif %}
+        {% if provider == 'google' and records %}<p class="muted" style="margin-bottom:0">After publishing, press Start authentication in Google Admin.</p>{% endif %}
+      {% elif kind == 'bimi' %}
+        {{ rec('TXT', selector ~ '._bimi.' ~ (domain or 'example.com'), record, 'bimi') }}
+        {% if enforced is not none %}<ul class="findings">{% if enforced %}<li><span class="pill good">✓ ok</span> <span>DMARC is at enforcement.</span></li>{% else %}<li><span class="pill bad">✕ error</span> <span>BIMI is ignored until DMARC is at quarantine or reject (pct=100).</span></li>{% endif %}</ul>{% endif %}
+      {% elif kind == 'mtasts' %}
+        {{ rec('TXT', '_mta-sts.' ~ (domain or 'example.com'), 'v=STSv1; id=' ~ rid ~ ';', 'sts') }}
+        {% if s.tlsrpt_enabled %}<p class="muted">Pair it with a <a href="/tools/tlsrpt/generate?domain={{ domain }}">TLS-RPT record</a> so you hear about failures.</p>{% endif %}
+      {% endif %}
+    </div>
+    {% if kind == 'mtasts' %}
+    <div class="card">
+      <h2>Policy file</h2>
+      <p class="muted" style="margin-top:0">Serve this at <code>https://mta-sts.{{ domain or 'example.com' }}/.well-known/mta-sts.txt</code> with a valid certificate (a CNAME for mta-sts plus any static host works). Change the id in the DNS record whenever the file changes.</p>
+      <pre class="record" id="sts-policy">{{ policy }}</pre><button type="button" class="copy" data-copy="sts-policy">Copy</button>
+    </div>
+    {% endif %}
+    {% if domain %}<div class="card"><a href="/tools/{{ {'spf': 'spf', 'dkim': 'dkim', 'bimi': 'bimi', 'mtasts': 'mta-sts'}[kind] }}/check?domain={{ domain }}">Check {{ domain }}'s current {{ {'spf': 'SPF record', 'dkim': 'DKIM keys', 'bimi': 'BIMI record', 'mtasts': 'MTA-STS'}[kind] }}</a></div>{% endif %}
+  </div>
+</div>
+<script>
+document.querySelectorAll("#gen select, #gen input[type=checkbox]").forEach((el) => el.addEventListener("change", () => el.form.submit()));
+</script>
+{% endblock %}
