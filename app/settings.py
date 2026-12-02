@@ -66,6 +66,8 @@ class Settings:
     # Relay mode (app/relays.py)
     relay_mode: bool = False
     relay_sources: str = ""  # IPs, ranges, service names or host name suffixes, one per line
+    relay_keep_days: int = 90  # delete relayed failing records older than this (0 = keep them)
+    jobs_last_relay_tidy: str = ""
     relay_use_reasons: bool = True  # also trust receivers' forwarded / trusted_forwarder / mailing_list
     # Integrations
     itglue_api_key: str = ""

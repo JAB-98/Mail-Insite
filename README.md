@@ -320,6 +320,13 @@ as `forwarded`, `trusted_forwarder` or `mailing_list`, are left out of pass rate
 failure counts and alerts, and shown separately. Passing mail is never affected.
 New reports are checked every 15 minutes.
 
+
+**Tidy-up.** Relayed failures are kept for 90 days by default (Settings, Relay
+mode, *Delete relayed records older than*). A daily background job deletes
+older ones, and any report left with no records, to keep the database small.
+Set 0 to keep them. Deleted records are gone for good, even if your relay list
+changes later; until then, changing the list re-marks all stored history.
+
 ## IT Glue
 
 Add an IT Glue API key (read-only is enough) and its data centre under Settings,

@@ -42,7 +42,9 @@
       <label>Your relays <small>One per line: an IP address (203.0.113.10), a range (203.0.113.0/24), a service name (Mimecast, Proofpoint, Barracuda, Microsoft 365…) or a host name suffix matched against reverse DNS (.relay.example.net). Customers can add their own on the customer page.</small>
         <textarea name="relay_sources" rows="4" placeholder="203.0.113.0/24&#10;mimecast&#10;.smtp.example.net">{{ s.relay_sources }}</textarea></label>
       <label class="check"><input type="checkbox" name="relay_use_reasons" {{ 'checked' if s.relay_use_reasons }}> <span>Also ignore failures the receiver marked as forwarded<small>Receivers can say why they overrode DMARC: forwarded, trusted forwarder or mailing list.</small></span></label>
-      <button class="primary">Save</button>
+      <label>Delete relayed records older than (days) <small>A daily background job removes relayed failures from older reports to keep the database small. Deleted records are gone for good, even if you later change your relays. 0 keeps them. Last tidy-up: {{ (s.jobs_last_relay_tidy|local) or 'not yet' }}.</small>
+        <input type="number" name="relay_keep_days" value="{{ s.relay_keep_days }}" min="0" max="3650"></label>
+      <div class="actions" style="justify-content:flex-start"><button class="primary">Save</button><button name="tidy_now" value="1" onclick="return confirm('Save and delete relayed records older than the days above now?')">Save and tidy up now</button></div>
     </form>
     <form class="card stack" id="brand" method="post" action="/settings/brand" enctype="multipart/form-data">
       <h2>Branding</h2>

@@ -4,6 +4,7 @@ Every minute the loop checks what is due:
 * DNS check of every domain, every `dns_check_hours` (default daily);
 * reverse-DNS/network look-ups for new sending IPs, every 15 minutes;
 * alert rules and notifications, every 15 minutes;
+* relayed records older than `relay_keep_days` deleted, once a day (relay mode only);
 * IT Glue domain check of linked customers, every `itglue_check_hours` (default daily).
 A failing job is logged and becomes a "Background job failed" alert.
 """
@@ -125,6 +126,12 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 from . import relays
 
                 relays.recompute(db, app_settings.load(db, use_cache=False))
+                s = app_settings.load(db, use_cache=False)
+                if s.relay_mode and (s.relay_keep_days or 0) > 0 and _due(s.jobs_last_relay_tidy, timedelta(days=1), now):
+                    n, reps = relays.tidy(db, s, now)
+                    app_settings.save(db, jobs_last_relay_tidy=now.isoformat(timespec="seconds"))
+                    if n:
+                        log.info("Relay tidy-up: deleted %s relayed records and %s empty reports", n, reps)
             except Exception as exc:
                 db.rollback()
                 log.exception("Relay marking failed")

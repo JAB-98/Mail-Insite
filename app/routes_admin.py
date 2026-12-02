@@ -553,11 +553,17 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
         if parsed.invalid:
             errors.append("Not an IP address, range, service or host name: " + ", ".join(parsed.invalid[:5]))
         values = {"relay_mode": form.get("relay_mode") == "on", "relay_sources": (form.get("relay_sources") or "").strip()[:5000],
-                  "relay_use_reasons": form.get("relay_use_reasons") == "on"}
+                  "relay_use_reasons": form.get("relay_use_reasons") == "on",
+                  "relay_keep_days": _int(form, "relay_keep_days", 90, 0, 3650, "Keep relayed records", errors)}
         if not errors:
             app_settings.save(db, **values)
-            n = relays.recompute(db, app_settings.load(db, use_cache=False))
+            s2 = app_settings.load(db, use_cache=False)
+            n = relays.recompute(db, s2)
             msg = f"Relay settings saved. {n} failing records are now treated as relayed." if values["relay_mode"] else "Relay mode is off."
+            if form.get("tidy_now") == "1" and values["relay_mode"]:
+                gone, reps = relays.tidy(db, s2)
+                app_settings.save(db, jobs_last_relay_tidy=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                msg += f" Tidy-up deleted {gone} old relayed records" + (f" and {reps} empty reports." if reps else ".")
             return RedirectResponse(f"/settings?msg={quote(msg)}&section=relays#relays", status_code=303)
     elif section == "updates":
         values, errors = {"update_auto": form.get("update_auto") == "on"}, []

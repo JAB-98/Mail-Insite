@@ -21,7 +21,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.orm import Session
 
 from .models import Customer, Domain, Record, Report, SourceInfo
@@ -117,3 +117,25 @@ def recompute(db: Session, s, domain_ids: list[int] | None = None) -> int:
     db.commit()
     db.expire_all()
     return len(ids)
+
+
+def tidy(db: Session, s, now=None) -> tuple[int, int]:
+    """Delete relayed failing records from reports older than relay_keep_days, and reports
+    left with no records. Returns (records, reports) deleted. Nothing happens when relay mode
+    is off or the setting is 0."""
+    from datetime import datetime, timedelta, timezone
+
+    days = s.relay_keep_days or 0
+    if not s.relay_mode or days <= 0:
+        return 0, 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    old = select(Report.id).where(Report.date_end < cutoff)
+    n = db.execute(delete(Record).where(Record.relayed.is_(True), Record.report_pk.in_(old))
+                   .execution_options(synchronize_session=False)).rowcount or 0
+    empty = 0
+    if n:
+        empty = db.execute(delete(Report).where(Report.date_end < cutoff, ~exists().where(Record.report_pk == Report.id))
+                           .execution_options(synchronize_session=False)).rowcount or 0
+    db.commit()
+    db.expire_all()
+    return n, empty
