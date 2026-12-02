@@ -291,6 +291,58 @@ def domain_monitoring(request: Request, name: str, dmarc: str = Form(""), tlsrpt
     return RedirectResponse(f"/domains/{dom.name}?msg=Monitoring saved", status_code=303)
 
 
+def delete_domain_data(db: Session, dom: Domain) -> dict:
+    """Delete a domain with its reports, TLS results, DNS history and alerts.
+    Received emails are deleted too unless they also carried data for another domain."""
+    from sqlalchemy import delete, exists
+
+    from .models import Alert, DnsChange, DnsSnapshot, IncomingMessage, Record, Report, TlsFailure, TlsPolicy, TlsReport
+
+    rep_ids = list(db.scalars(select(Report.id).where(Report.domain_id == dom.id)))
+    msg_ids = set(db.scalars(select(Report.incoming_message_id).where(Report.domain_id == dom.id, Report.incoming_message_id.is_not(None))))
+    pol_ids = list(db.scalars(select(TlsPolicy.id).where(TlsPolicy.domain_id == dom.id)))
+    tls_ids = set(db.scalars(select(TlsPolicy.tls_report_pk).where(TlsPolicy.domain_id == dom.id)))
+    counts = {"reports": len(rep_ids), "tls": len(pol_ids)}
+    if rep_ids:
+        db.execute(delete(Record).where(Record.report_pk.in_(rep_ids)))
+        db.execute(delete(Report).where(Report.id.in_(rep_ids)))
+    if pol_ids:
+        db.execute(delete(TlsFailure).where(TlsFailure.policy_pk.in_(pol_ids)))
+        db.execute(delete(TlsPolicy).where(TlsPolicy.id.in_(pol_ids)))
+    for tid in tls_ids:  # TLS reports left with no policies for any domain
+        if not db.scalar(select(exists().where(TlsPolicy.tls_report_pk == tid))):
+            mid = db.scalar(select(TlsReport.incoming_message_id).where(TlsReport.id == tid))
+            if mid:
+                msg_ids.add(mid)
+            db.execute(delete(TlsReport).where(TlsReport.id == tid))
+    for mid in msg_ids:  # received emails that held only this domain's data
+        if not db.scalar(select(exists().where(Report.incoming_message_id == mid))) and \
+                not db.scalar(select(exists().where(TlsReport.incoming_message_id == mid))):
+            db.execute(delete(IncomingMessage).where(IncomingMessage.id == mid))
+    db.execute(delete(DnsSnapshot).where(DnsSnapshot.domain_id == dom.id))
+    db.execute(delete(DnsChange).where(DnsChange.domain_id == dom.id))
+    db.execute(delete(Alert).where(Alert.domain_id == dom.id))
+    db.delete(dom)
+    db.commit()
+    return counts
+
+
+@router.post("/domains/{name}/delete")
+def delete_domain(request: Request, name: str, confirm: str = Form(""), db: Session = Depends(get_db)):
+    me = access.current_user(request)
+    if me is None or not me.has_role("admin"):
+        raise HTTPException(403)
+    dom = db.scalar(select(Domain).where(Domain.name == name.lower()))
+    if dom is None:
+        raise HTTPException(404)
+    access.check_domain_allowed(request, db, dom)
+    if confirm.strip().lower().rstrip(".") != dom.name:
+        return RedirectResponse(f"/domains/{dom.name}?msg=" + quote("Not deleted: type the domain name to confirm."), status_code=303)
+    counts = delete_domain_data(db, dom)
+    msg = f"Deleted {name} with {counts['reports']} DMARC reports and {counts['tls']} TLS results."
+    return RedirectResponse("/?msg=" + quote(msg), status_code=303)
+
+
 @router.post("/domains")
 def add_domain(request: Request, name: str = Form(...), db: Session = Depends(get_db)):
     """Pre-register domains so they show up before their first report arrives."""

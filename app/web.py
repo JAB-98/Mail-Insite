@@ -157,6 +157,7 @@ def overview(request: Request, db: Session = Depends(get_db)):
         grouped=grouped,
         has_customers=db.scalar(select(func.count(Customer.id))) > 0,
         welcome=request.query_params.get("welcome") == "1",
+        msg=request.query_params.get("msg"),
         last_incoming=db.scalar(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(1)) if scope is None else None,
     )
 

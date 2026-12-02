@@ -509,3 +509,9 @@ fieldset.alert-groups legend { padding: 0 6px; font-size: 13px; font-weight: 600
 .itg-list .check small { display: block; }
 .itg-list .actions { margin-top: 10px; }
 .itg-ignore { margin-top: 12px; }
+
+/* Danger zone (delete domain) */
+.danger-zone { border-color: color-mix(in srgb, var(--fail) 35%, var(--line)); }
+.danger-zone summary { cursor: pointer; font-weight: 600; color: var(--bad-ink); }
+button.danger { background: var(--fail); border-color: var(--fail); color: #fff; }
+button.danger:hover { filter: brightness(.95); }

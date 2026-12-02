@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import relayed_note, range_picker, tiles, volume, passbar, policy_pill with context %}
 {% block content %}
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
 <div class="head">
   <div>
     <h1>All domains</h1>
