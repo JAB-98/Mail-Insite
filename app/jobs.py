@@ -5,6 +5,7 @@ Every minute the loop checks what is due:
 * reverse-DNS/network look-ups for new sending IPs, every 15 minutes;
 * alert rules and notifications, every 15 minutes;
 * relayed records older than `relay_keep_days` deleted, once a day (relay mode only);
+* DNS check of newly added domains, and the mail hygiene history (every 6 hours), every 15 minutes;
 * IT Glue domain check of linked customers, every `itglue_check_hours` (default daily).
 A failing job is logged and becomes a "Background job failed" alert.
 """
@@ -43,7 +44,21 @@ def run_dns(db, s, now=None) -> tuple[int, int]:
     res = dns_watch.run_all(db, s, integrations.LOOKUP, now)
     app_settings.save(db, jobs_last_dns=now.isoformat(timespec="seconds"))
     log.info("DNS check: %s domains, %s changes", *res)
+    run_hygiene(db, app_settings.load(db, use_cache=False), now)
     return res
+
+
+def run_hygiene(db, s, now=None) -> None:
+    """Back-fill the hygiene history once, then store today's results."""
+    from . import hygiene
+
+    now = now or datetime.now(timezone.utc)
+    if not s.hygiene_backfilled:
+        n = hygiene.backfill(db, s, now)
+        app_settings.save(db, hygiene_backfilled=True)
+        log.info("Mail hygiene history: back-filled %s domain-days", n)
+    hygiene.record_day(db, s, now)
+    app_settings.save(db, jobs_last_hygiene=now.isoformat(timespec="seconds"))
 
 
 def enrich_senders(db, now=None, limit: int = 300) -> int:
@@ -116,6 +131,18 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
                 log.exception("IT Glue check failed")
                 alerts.record_job_error("IT Glue check", f"{exc.__class__.__name__}: {exc}")
         if force == "alerts" or (force is None and _due(s.jobs_last_alerts, ALERT_EVERY, now)):
+            try:
+                # domains added since the last daily check (IT Glue import, new reports) get checked now
+                n, _ = dns_watch.run_all(db, s, integrations.LOOKUP, now, only_new=100)
+                if n:
+                    log.info("DNS check of %s new domains", n)
+                s = app_settings.load(db, use_cache=False)
+                if n or not s.hygiene_backfilled or _due(s.jobs_last_hygiene, timedelta(hours=6), now):
+                    run_hygiene(db, s, now)
+            except Exception as exc:
+                db.rollback()
+                log.exception("Mail hygiene history failed")
+                alerts.record_job_error("Mail hygiene", f"{exc.__class__.__name__}: {exc}")
             try:
                 enrich_senders(db, now)
             except Exception as exc:

@@ -17,9 +17,9 @@ For anyone with Reid for a name it costs $7 per company
 |---|---|---|
 | ![](docs/screenshot-report-client.png) | ![](docs/screenshot-report-global.png) | ![](docs/screenshot-itglue-check.png) |
 
-| Dashboard, dark | Customer DNS setup | Alert settings | SPF generator |
-|---|---|---|---|
-| ![](docs/screenshot-dashboard-dark.png) | ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-alerts-settings.png) | ![](docs/screenshot-generate-spf.png) |
+| Dashboard, dark | Customer DNS setup | Alert settings | SPF generator | Hygiene history |
+|---|---|---|---|---|
+| ![](docs/screenshot-dashboard-dark.png) | ![](docs/screenshot-customer-dns.png) | ![](docs/screenshot-alerts-settings.png) | ![](docs/screenshot-generate-spf.png) | ![](docs/screenshot-hygiene-history.png) |
 
 <p><img src="docs/screenshot-phone.png" alt="Dashboard on a phone" width="260"> <img src="docs/screenshot-setup.png" alt="Setup wizard" width="520"></p>
 
@@ -30,7 +30,7 @@ For anyone with Reid for a name it costs $7 per company
   card per measure with its overall rate and trend, and a count of domains
   sending reports and a **mail hygiene** card (SPF, DKIM, DMARC enforced,
   DNSSEC, MTA-STS, TLS-RPT, BIMI and more, as a share of domains, with a
-  per-domain table behind it). Filter by customer; hover or use the arrow keys for each
+  per-domain table and a history chart for every check behind it). Filter by customer; hover or use the arrow keys for each
   day's numbers, or open them as a table.
 * **Reports**: a client-friendly **email security report** per customer (grade
   A to F, plain-language status for each domain, pass-rate chart, recommended

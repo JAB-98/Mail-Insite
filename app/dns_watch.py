@@ -115,9 +115,15 @@ def check_domain(db: Session, s: Settings, domain: Domain, lookup, now: datetime
     return snap, changes
 
 
-def run_all(db: Session, s: Settings, lookup, now: datetime | None = None) -> tuple[int, int]:
-    """Check every domain. Returns (domains checked, changes found)."""
-    domains = list(db.scalars(select(Domain).order_by(Domain.name)))
+def run_all(db: Session, s: Settings, lookup, now: datetime | None = None, only_new: int = 0) -> tuple[int, int]:
+    """Check every domain (or, with only_new, up to that many never-checked domains).
+    Returns (domains checked, changes found)."""
+    q = select(Domain).order_by(Domain.name)
+    if only_new:
+        q = q.where(Domain.id.not_in(select(DnsSnapshot.domain_id).distinct())).limit(only_new)
+    domains = list(db.scalars(q))
+    if not domains:
+        return 0, 0
     sels = {d.id: _selectors(db, d) for d in domains}
     with ThreadPoolExecutor(max_workers=8) as pool:
         scoped = {d.id: for_domain(s, d) for d in domains}

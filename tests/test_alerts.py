@@ -179,6 +179,16 @@ def test_jobs_tick_runs_dns_and_alerts(db, fresh_alerts, monkeypatch):
     # not due again 10 minutes later
     jobs.tick(NOW + timedelta(minutes=10))
     assert db.query(DnsSnapshot).count() == 1
+    # the hygiene history was recorded with the DNS check
+    from app.models import Domain, HygieneDay
+
+    assert db.query(HygieneDay).count() == 1 and app_settings.load(db, use_cache=False).hygiene_backfilled
+    # a domain added later is checked on the next 15-minute run, not the next day
+    db.add(Domain(name="new.example"))
+    db.commit()
+    jobs.tick(NOW + timedelta(minutes=20))
+    assert db.query(DnsSnapshot).count() == 2
+    assert db.query(HygieneDay).count() == 2
     # a crashing DNS job becomes a job alert
     monkeypatch.setattr(dns_watch, "run_all", lambda *a, **k: 1 / 0)
     configure(db, alert_rules="job")

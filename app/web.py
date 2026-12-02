@@ -200,7 +200,12 @@ def _hygiene(db, s, ids, since) -> dict:
     from . import hygiene
 
     rs = hygiene.rows(db, s, ids, since)
-    return {"total": len(rs), "items": hygiene.summary(rs, s)}
+    items = hygiene.summary(rs, s)
+    shown = {h["key"] for h in items}
+    series = [x for x in hygiene.HEADLINE if x[0] in shown]
+    hist = hygiene.history(db, ids, since)
+    return {"total": len(rs), "items": items, "points": hist,
+            "chart": rate_chart(hist, [k for k, _, _ in series], height=260, pad_right=160, defs=series) if hist else None}
 
 
 def _reporting_counts(rows) -> dict:

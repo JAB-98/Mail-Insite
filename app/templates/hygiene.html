@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import range_picker, rate_svg with context %}
 {% block title %}Mail hygiene · {{ s.app_name }}{% endblock %}
 {% macro mark(v) -%}
 {% if v is none %}<span class="muted" title="Not checked yet">–</span>{% elif v %}<span class="hy-yes" aria-label="Yes">✓</span>{% else %}<span class="hy-no" aria-label="No">✕</span>{% endif %}
@@ -17,11 +18,47 @@
       <option value="">All customers</option>
       {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if customer and customer.id == c.id }}>{{ c.name }}</option>{% endfor %}
     </select></label>{% endif %}
+  <input type="hidden" name="range" value="{{ range }}">
   <noscript><button>Show</button></noscript>
 </form>
-<div class="tiles">
+{% set has_history = trends|selectattr('chart')|list %}
+{% if not has_history %}<div class="tiles">
   {% for h in summ %}<div class="tile"><div class="k">{{ h.label }}</div><div class="v {{ h.level or '' }}">{{ ('%.0f%%'|format(h.pct)) if h.pct is not none else '–' }}</div><div class="n">{{ h.ok }} of {{ h.checked }} domains</div></div>{% endfor %}
 </div>
+{% endif %}
+<div class="dash hy-trends">
+<div class="glass-head"><h2>Over time</h2>{{ range_picker(range, ('&customer=' ~ customer.id) if customer else '') }}</div>
+{% if has_history %}
+<div class="metric-grid">
+  {% for t in trends %}
+  <div class="glass metric" title="{{ t.desc }}">
+    <div class="metric-top">
+      <div><div class="metric-label">{{ t.label }}</div>
+        <div class="metric-value">{{ ('%.0f%%'|format(t.now)) if t.now is not none else '–' }}</div></div>
+      <div class="metric-side">
+        {% if t.change is not none %}<span class="delta {{ 'up' if t.change > 0.5 else ('down' if t.change < -0.5 else 'flat') }}" title="Change over the range">{{ '▲' if t.change > 0.5 else ('▼' if t.change < -0.5 else '■') }} {{ '%+.0f'|format(t.change) }} pts</span>{% endif %}
+        <span class="muted">{{ t.ok|num }} of {{ t.checked|num }} domains</span>
+      </div>
+    </div>
+    {% if t.chart %}{{ rate_svg(t.chart, '', 'ht' ~ t.key, labels=False) }}{% else %}<div class="empty">No results yet.</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+<details class="glass data-table">
+  <summary>Show the numbers as a table</summary>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Day</th>{% for t in trends %}<th class="r">{{ t.label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for p in points|reverse %}{% if p.checked %}
+    <tr><td class="mono">{{ p.day.isoformat() }}</td>{% for t in trends %}<td class="r">{{ ('%.0f%%'|format(p.rate(t.key))) if p.rate(t.key) is not none else '–' }}</td>{% endfor %}</tr>
+    {% endif %}{% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% else %}<div class="glass"><div class="empty">No history yet. It starts with the next DNS check and fills in from earlier checks.</div></div>{% endif %}
+</div>
+<div class="tip rate-tip" id="rate-tip" role="status"></div>
+<script src="/static/dashboard.js" defer></script>
 <div class="card">
   <h2>{{ rows|length }} domain{{ 's' if rows|length != 1 }}</h2>
   {% if rows %}

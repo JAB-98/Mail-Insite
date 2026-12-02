@@ -104,10 +104,10 @@ def _y_floor(values: list[float]) -> int:
 
 
 def rate_chart(points, keys: list[str], width: int = 1440, height: int = 300, labels: int = 10,
-               narrow: bool = True, pad_right: int = 64) -> dict | None:
+               narrow: bool = True, pad_right: int = 64, defs: list | None = None) -> dict | None:
     """Line chart of daily pass rates (0-100 %) for one or more metrics. Days without data
     leave a gap in the line rather than drawing a misleading zero."""
-    series_def = [x for x in RATE_SERIES if x[0] in keys]
+    series_def = [x for x in (defs or RATE_SERIES) if x[0] in keys]
     vals = {k: [p.rate(k) for p in points] for k, _, _ in series_def}
     present = [v for k in vals for v in vals[k] if v is not None]
     if not points or not present:
@@ -166,7 +166,7 @@ def rate_chart(points, keys: list[str], width: int = 1440, height: int = 300, la
         "width": width, "height": height, "left": left, "right": width - right, "top": top,
         "baseline": top + ph, "series": series, "yticks": yticks, "xlabels": xlabels, "cols": cols,
         "half": step_x / 2 if n > 1 else pw / 2,
-        "narrow": rate_chart(points, keys, 400, 240, labels=4, narrow=False, pad_right=44) if narrow else None,
+        "narrow": rate_chart(points, keys, 400, 240, labels=4, narrow=False, pad_right=44, defs=defs) if narrow else None,
     }
 
 

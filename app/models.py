@@ -6,13 +6,14 @@ Customer 1--* Domain 1--* Report 1--* Record          (DMARC aggregate reports)
 Customers are optional: a Domain's customer_id is nullable, so domains work on
 their own today and can be grouped under customers later without a migration.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -402,3 +403,15 @@ class Alert(Base):
     @property
     def is_open(self) -> bool:
         return self.resolved_at is None
+
+
+class HygieneDay(Base):
+    """One domain's mail hygiene checks on one day (key -> true/false/null), for the history charts."""
+
+    __tablename__ = "hygiene_days"
+    __table_args__ = (UniqueConstraint("domain_id", "day", name="uq_hygiene_domain_day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    checks: Mapped[dict] = mapped_column(JSON)

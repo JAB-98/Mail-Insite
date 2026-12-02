@@ -62,7 +62,8 @@ def _merge_tag_uri(record: str, tag: str, uri: str) -> str:
 
 def _has_uri(record: str, tag: str, address: str) -> bool:
     m = re.search(rf"(?:^|;)\s*{tag}\s*=([^;]*)", record, re.I)
-    return bool(m) and f"mailto:{address}".lower() in [u.strip().lower() for u in m.group(1).split(",")]
+    # a size limit suffix ("mailto:x@y!10m") still sends reports to the address
+    return bool(m) and f"mailto:{address}".lower() in [u.strip().split("!", 1)[0].lower() for u in m.group(1).split(",")]
 
 
 def _org(domain: str) -> str:

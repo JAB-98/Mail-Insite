@@ -587,3 +587,13 @@ form.gen label.check input { display: inline-block; width: auto; flex: none; mar
 form.gen fieldset { margin: 0 0 14px; }
 @media (max-width: 640px) { .svc-grid { grid-template-columns: 1fr; } }
 .gen-rec + .gen-rec { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* mail hygiene history */
+.hy-history { margin: 4px 0 18px; padding-bottom: 16px; border-bottom: 1px solid var(--glass-line); }
+.hy-history h3 { margin: 0; font-size: 14px; color: var(--ink-2); }
+.hy-note { font-size: 12px; margin-top: 4px; }
+.hy-trends { margin-bottom: 20px; }
+.hy-trends .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hy-trends .metric-value { font-size: 28px; }
+@media (min-width: 1800px) { .hy-trends .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1200px) { .hy-trends .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .hy-trends .metric-grid { grid-template-columns: 1fr; } }

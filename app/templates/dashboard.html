@@ -1,41 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import range_picker, relayed_note with context %}
+{% from "_macros.html" import range_picker, relayed_note, rate_svg, legend with context %}
 {% block title %}Dashboard · {{ s.app_name }}{% endblock %}
-{% macro rate_svg(c, cls, uid, areas=True, labels=True) -%}
-<svg class="rate-chart {{ cls }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" tabindex="0"
-     aria-label="Daily pass rate{{ 's' if c.series|length > 1 }}: {% for x in c.series %}{{ x.label }}{{ ', ' if not loop.last }}{% endfor %}. Use the arrow keys to read each day."
-     data-cols='{{ c.cols|tojson }}' data-labels='{{ c.series|map(attribute="label")|list|tojson }}' data-keys='{{ c.series|map(attribute="key")|list|tojson }}'>
-  <defs>
-    {% for x in c.series %}
-    <linearGradient id="{{ uid }}-{{ x.key }}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" class="s{{ x.slot }}" style="stop-opacity:.32"/>
-      <stop offset="100%" class="s{{ x.slot }}" style="stop-opacity:0"/>
-    </linearGradient>
-    {% endfor %}
-  </defs>
-  {% for y, v in c.yticks %}
-  <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"></line>
-  <text class="axis" x="{{ c.left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
-  {% endfor %}
-  {% for x, l in c.xlabels %}<text class="axis" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
-  {% if areas %}{% for x in c.series %}{% if x.area %}<path class="area" d="{{ x.area }}" fill="url(#{{ uid }}-{{ x.key }})"></path>{% endif %}{% endfor %}{% endif %}
-  {% for x in c.series %}
-  <path class="line glow s{{ x.slot }}" d="{{ x.line }}"></path>
-  <path class="line s{{ x.slot }}" d="{{ x.line }}"></path>
-  {% for dx, dy in x.dots %}<circle class="dot s{{ x.slot }}" cx="{{ dx }}" cy="{{ dy }}" r="4"></circle>{% endfor %}
-  {% if x.last %}<circle class="end s{{ x.slot }}" cx="{{ x.last[0] }}" cy="{{ x.last[1] }}" r="4"></circle>
-  {% if labels %}<text class="end-label" x="{{ x.last[0] + 10 }}" y="{{ x.label_y + 4 }}">{{ x.label }} {{ x.last[2]|round(1) }}%</text>{% endif %}{% endif %}
-  {% endfor %}
-  <g class="hover" aria-hidden="true">
-    <line class="xhair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.baseline }}"></line>
-    {% for x in c.series %}<circle class="hdot s{{ x.slot }}" r="5" cx="-20" cy="-20" visibility="hidden" data-key="{{ x.key }}"></circle>{% endfor %}
-  </g>
-  <rect class="hit" x="{{ c.left }}" y="{{ c.top }}" width="{{ c.right - c.left }}" height="{{ c.baseline - c.top }}" data-y0="{{ c.yticks[0][1] }}" data-top="{{ c.top }}" data-base="{{ c.baseline }}"></rect>
-</svg>
-{%- endmacro %}
-{% macro legend(series) -%}
-<div class="rate-legend">{% for x in series %}<span><i class="key s{{ x.slot }}"></i>{{ x.label }}</span>{% endfor %}</div>
-{%- endmacro %}
 {% block content %}
 <div class="dash">
 <div class="dash-bg" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -97,7 +62,15 @@
 {% if hygiene and hygiene.total %}
 <div class="glass hygiene">
   <div class="hy-head"><div><h2>Mail hygiene</h2><div class="muted">{{ hygiene.total|num }} domain{{ 's' if hygiene.total != 1 }}{% if customer %} for {{ customer.name }}{% endif %}</div></div>
-    <a href="/hygiene{{ ('?customer=' ~ customer.id) if customer }}">View</a></div>
+    <a href="/hygiene{{ ('?customer=' ~ customer.id ~ '&') if customer else '?' }}range={{ range }}">View</a></div>
+  {% if hygiene.chart %}
+  <div class="hy-history">
+    <div class="glass-head"><h3>Over time</h3>{{ legend(hygiene.chart.series) }}</div>
+    {{ rate_svg(hygiene.chart, 'chart-wide', 'hw', areas=False) }}
+    {% if hygiene.chart.narrow %}{{ rate_svg(hygiene.chart.narrow, 'chart-narrow', 'hn', areas=False, labels=False) }}{% endif %}
+    <div class="muted hy-note">Share of domains passing each check, per day.{% if hygiene.points|length < 3 %} History builds up from each daily DNS check.{% endif %}</div>
+  </div>
+  {% endif %}
   <div class="hy-list">
   {% for h in hygiene['items'] %}
     <a class="hy-row" href="/hygiene?missing={{ h.key }}{{ ('&customer=' ~ customer.id) if customer }}" title="{{ h.desc }}">
