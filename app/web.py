@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, defer
 from . import access, auth, config, senders, stats, tlsrpt_record
 from . import db as dbmod
 from . import settings as app_settings
-from .charts import volume_chart
+from .charts import RATE_SERIES, rate_chart, rate_summary, volume_chart
 from .db import init_db
 from .dmarc_record import TAG_ORDER, build_record, check_domain, normalise_domain
 from .ingest import ingest_upload
@@ -158,6 +158,38 @@ def overview(request: Request, db: Session = Depends(get_db)):
         has_customers=db.scalar(select(func.count(Customer.id))) > 0,
         welcome=request.query_params.get("welcome") == "1",
         last_incoming=db.scalar(select(IncomingMessage).order_by(IncomingMessage.id.desc()).limit(1)) if scope is None else None,
+    )
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(request: Request, db: Session = Depends(get_db)):
+    """DMARC, SPF, DKIM and TLS pass rates over the selected range, optionally for one customer."""
+    rkey, since = _range(request)
+    s = request.state.settings
+    scope = access.domain_scope(request, db)
+    cust_scope = access.customer_scope(request)
+    customers = list(db.scalars(select(Customer).order_by(Customer.name)))
+    if cust_scope is not None:
+        customers = [c for c in customers if c.id in cust_scope]
+    customer = None
+    cid = request.query_params.get("customer", "")
+    if cid.isdigit():
+        customer = next((c for c in customers if c.id == int(cid)), None)
+    ids = scope
+    if customer is not None:
+        ids = [d.id for d in customer.domains if scope is None or d.id in scope]
+    keys = [k for k, _, _ in RATE_SERIES if (k != "tls" and s.dmarc_enabled) or (k == "tls" and s.tlsrpt_enabled)]
+    points = stats.rate_series(db, since, ids, tls=s.tlsrpt_enabled)
+    metrics = []
+    for key, label, slot in RATE_SERIES:
+        if key not in keys:
+            continue
+        metrics.append({"key": key, "label": label, "slot": slot, **rate_summary(points, key),
+                        "chart": rate_chart(points, [key], 400, 170, labels=4, pad_right=12)})
+    return render(
+        request, "dashboard.html", range=rkey, customers=customers, customer=customer,
+        combined=rate_chart(points, keys), metrics=metrics, points=points, keys=keys,
+        relayed=stats.relayed_totals(db, since, ids),
     )
 
 

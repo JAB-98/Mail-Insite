@@ -15,6 +15,10 @@ For anyone with Reid for a name it costs $7 per company
 
 ## Features
 
+* **Dashboard**: DMARC, SPF, DKIM and TLS pass rates as daily line charts
+  over the chosen range (7 days to all time), one combined chart plus a card per
+  measure with its overall rate and trend. Filter by customer; hover or use the
+  arrow keys for each day's numbers, or open them as a table.
 * **Built-in SMTP receiver** with two mailboxes on your mail domain
   (`dmarc@` and `tlsrpt@`, renamable); everything else is rejected and nothing
   is relayed. STARTTLS on port 25 and implicit TLS on port 465.

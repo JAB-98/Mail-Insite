@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_picker, relayed_note with context %}
+{% block title %}Dashboard · {{ s.app_name }}{% endblock %}
+{% macro rate_svg(c, cls, uid, areas=True, labels=True) -%}
+<svg class="rate-chart {{ cls }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" tabindex="0"
+     aria-label="Daily pass rate{{ 's' if c.series|length > 1 }}: {% for x in c.series %}{{ x.label }}{{ ', ' if not loop.last }}{% endfor %}. Use the arrow keys to read each day."
+     data-cols='{{ c.cols|tojson }}' data-labels='{{ c.series|map(attribute="label")|list|tojson }}' data-keys='{{ c.series|map(attribute="key")|list|tojson }}'>
+  <defs>
+    {% for x in c.series %}
+    <linearGradient id="{{ uid }}-{{ x.key }}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" class="s{{ x.slot }}" style="stop-opacity:.32"/>
+      <stop offset="100%" class="s{{ x.slot }}" style="stop-opacity:0"/>
+    </linearGradient>
+    {% endfor %}
+  </defs>
+  {% for y, v in c.yticks %}
+  <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+  <text class="axis" x="{{ c.left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
+  {% endfor %}
+  {% for x, l in c.xlabels %}<text class="axis" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
+  {% if areas %}{% for x in c.series %}{% if x.area %}<path class="area" d="{{ x.area }}" fill="url(#{{ uid }}-{{ x.key }})"></path>{% endif %}{% endfor %}{% endif %}
+  {% for x in c.series %}
+  <path class="line glow s{{ x.slot }}" d="{{ x.line }}"></path>
+  <path class="line s{{ x.slot }}" d="{{ x.line }}"></path>
+  {% for dx, dy in x.dots %}<circle class="dot s{{ x.slot }}" cx="{{ dx }}" cy="{{ dy }}" r="4"></circle>{% endfor %}
+  {% if x.last %}<circle class="end s{{ x.slot }}" cx="{{ x.last[0] }}" cy="{{ x.last[1] }}" r="4"></circle>
+  {% if labels %}<text class="end-label" x="{{ x.last[0] + 10 }}" y="{{ x.label_y + 4 }}">{{ x.label }} {{ x.last[2]|round(1) }}%</text>{% endif %}{% endif %}
+  {% endfor %}
+  <g class="hover" aria-hidden="true">
+    <line class="xhair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.baseline }}"></line>
+    {% for x in c.series %}<circle class="hdot s{{ x.slot }}" r="5" cx="-20" cy="-20" visibility="hidden" data-key="{{ x.key }}"></circle>{% endfor %}
+  </g>
+  <rect class="hit" x="{{ c.left }}" y="{{ c.top }}" width="{{ c.right - c.left }}" height="{{ c.baseline - c.top }}" data-y0="{{ c.yticks[0][1] }}" data-top="{{ c.top }}" data-base="{{ c.baseline }}"></rect>
+</svg>
+{%- endmacro %}
+{% macro legend(series) -%}
+<div class="rate-legend">{% for x in series %}<span><i class="key s{{ x.slot }}"></i>{{ x.label }}</span>{% endfor %}</div>
+{%- endmacro %}
+{% block content %}
+<div class="dash">
+<div class="dash-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="head">
+  <div>
+    <h1>Dashboard</h1>
+    <div class="sub">Daily pass rates{% if customer %} for {{ customer.name }}{% endif %}. DMARC, SPF and DKIM come from aggregate reports{% if 'tls' in keys %}; TLS is the share of successful TLS sessions from TLS-RPT{% endif %}.</div>
+  </div>
+</div>
+<div class="filters">
+  {{ range_picker(range, ('&customer=' ~ customer.id) if customer else '') }}
+  {% if customers %}
+  <form method="get" class="cust-filter">
+    <input type="hidden" name="range" value="{{ range }}">
+    <label class="sr-only" for="dash-customer">Customer</label>
+    <select id="dash-customer" name="customer" onchange="this.form.submit()">
+      <option value="">All customers</option>
+      {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if customer and customer.id == c.id }}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <noscript><button>Show</button></noscript>
+  </form>
+  {% endif %}
+</div>
+{{ relayed_note(relayed) }}
+{% if combined %}
+<div class="glass hero">
+  <div class="glass-head"><h2>Pass rates over time</h2>{{ legend(combined.series) }}</div>
+  {{ rate_svg(combined, 'chart-wide', 'cw', areas=False) }}
+  {% if combined.narrow %}{{ rate_svg(combined.narrow, 'chart-narrow', 'cn', areas=False, labels=False) }}{% endif %}
+</div>
+<div class="metric-grid">
+  {% for m in metrics %}
+  <div class="glass metric">
+    <div class="metric-top">
+      <div><div class="metric-label"><i class="key s{{ m.slot }}"></i>{{ m.label }} pass rate</div>
+        <div class="metric-value">{{ m.rate|pct }}</div></div>
+      <div class="metric-side">
+        {% if m.change is not none %}<span class="delta {{ 'up' if m.change > 0.05 else ('down' if m.change < -0.05 else 'flat') }}" title="Second half of the range compared with the first half">{{ '▲' if m.change > 0.05 else ('▼' if m.change < -0.05 else '■') }} {{ '%+.1f'|format(m.change) }} pts</span>{% endif %}
+        <span class="muted">{{ m.volume|num }} {{ 'sessions' if m.key == 'tls' else 'messages' }}</span>
+      </div>
+    </div>
+    {% if m.chart %}
+    {{ rate_svg(m.chart, 'chart-wide', 'mw' ~ m.key, labels=False) }}
+    {% if m.chart.narrow %}{{ rate_svg(m.chart.narrow, 'chart-narrow', 'mn' ~ m.key, labels=False) }}{% endif %}
+    {% else %}<div class="empty">No {{ m.label }} data in this period.</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+<details class="glass data-table">
+  <summary>Show the numbers as a table</summary>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Day</th><th class="r">Messages</th>{% for m in metrics %}<th class="r">{{ m.label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for p in points|reverse %}
+    <tr><td class="mono">{{ p.day.isoformat() }}</td><td class="r">{{ p.messages|num }}</td>{% for m in metrics %}<td class="r">{{ p.rate(m.key)|pct }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% else %}
+<div class="glass"><div class="empty">No report data in this period{% if customer %} for {{ customer.name }}{% endif %}.</div></div>
+{% endif %}
+</div>
+<div class="tip rate-tip" id="rate-tip" role="status"></div>
+<script src="/static/dashboard.js" defer></script>
+{% endblock %}

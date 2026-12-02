@@ -220,6 +220,57 @@ def daily_series(db: Session, since=None, domain_ids=None) -> list[DayPoint]:
 
 
 @dataclass
+class RatePoint:
+    """One day of authentication results: DMARC/DKIM/SPF from aggregate reports, TLS from TLS-RPT."""
+    day: date
+    messages: int = 0
+    dmarc: int = 0
+    dkim: int = 0
+    spf: int = 0
+    tls_total: int = 0
+    tls_ok: int = 0
+
+    def rate(self, key: str) -> float | None:
+        if key == "tls":
+            return _pct(self.tls_ok, self.tls_total)
+        return _pct(getattr(self, key), self.messages)
+
+
+def rate_series(db: Session, since=None, domain_ids=None, tls: bool = True) -> list[RatePoint]:
+    """Daily DMARC, DKIM, SPF and TLS pass counts for the range, one point per day (gaps included)."""
+    stmt = _filtered(select(Report.date_begin, *_AGG[:4]), since, domain_ids).group_by(Report.date_begin)
+    buckets: dict[date, RatePoint] = {}
+
+    def day(begin):
+        if begin.tzinfo is None:
+            begin = begin.replace(tzinfo=timezone.utc)
+        d = begin.astimezone(timezone.utc).date()
+        return buckets.setdefault(d, RatePoint(d))
+
+    for begin, total, passed, dkim, spf in db.execute(stmt):
+        p = day(begin)
+        p.messages += int(total or 0)
+        p.dmarc += int(passed or 0)
+        p.dkim += int(dkim or 0)
+        p.spf += int(spf or 0)
+    if tls:
+        for begin, ok, bad in db.execute(_tls_filtered(select(TlsReport.date_begin, *_TLS_AGG[:2]), since, domain_ids)
+                                         .group_by(TlsReport.date_begin)):
+            p = day(begin)
+            p.tls_ok += int(ok or 0)
+            p.tls_total += int(ok or 0) + int(bad or 0)
+    if not buckets:
+        return []
+    start = since.date() if since else min(buckets)
+    end = max(max(buckets), datetime.now(timezone.utc).date() if since else max(buckets))
+    out, d = [], start
+    while d <= end:
+        out.append(buckets.get(d, RatePoint(d)))
+        d += timedelta(days=1)
+    return out
+
+
+@dataclass
 class SourceRow:
     source_ip: str
     totals: Totals
