@@ -31,7 +31,10 @@ def _nice_max(v: int) -> int:
     return v
 
 
-def volume_chart(points: list[DayPoint], width: int = 960, height: int = 240) -> dict | None:
+def volume_chart(points: list[DayPoint], width: int = 1440, height: int = 280, labels: int = 10,
+                 narrow: bool = True) -> dict | None:
+    """Bar chart geometry. The default is wide (for 16:9 screens); "narrow" is a second,
+    phone-sized version so axis text stays readable on small screens."""
     if not points:
         return None
     left, right, top, bottom = 48, 8, 12, 28
@@ -62,7 +65,7 @@ def volume_chart(points: list[DayPoint], width: int = 960, height: int = 240) ->
             )
         )
     ticks = [(top + ph - ph * f, int(ymax * f)) for f in (0, 0.25, 0.5, 0.75, 1)]
-    step = max(1, len(points) // 8)
+    step = max(1, -(-len(points) // labels))
     xlabels = [
         (left + i * slot + slot / 2, p.day.strftime("%d %b"))
         for i, p in enumerate(points)
@@ -77,4 +80,5 @@ def volume_chart(points: list[DayPoint], width: int = 960, height: int = 240) ->
         "bars": bars,
         "yticks": ticks,
         "xlabels": xlabels,
+        "narrow": volume_chart(points, 400, 240, labels=4, narrow=False) if narrow else None,
     }

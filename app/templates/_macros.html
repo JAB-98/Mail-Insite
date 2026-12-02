@@ -18,23 +18,28 @@
 {% if t.messages %}<span class="bar" aria-hidden="true"><i class="{{ 'full' if t.passed == t.messages }}" style="width: {{ (100 * t.passed / t.messages)|round(1) }}%"></i></span>{% endif %}<span class="{{ t.pass_pct|pct_class }}">{{ t.pass_pct|pct }}</span>
 {%- endmacro %}
 
+{% macro _volume_svg(c, cls, plabel, flabel, unit) -%}
+  <svg class="{{ cls }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Daily {{ unit }}, {{ plabel }} and {{ flabel }}" data-unit="{{ unit }}" data-plabel="{{ plabel }}" data-flabel="{{ flabel }}">
+    {% for y, v in c.yticks %}
+    <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+    <text class="axis" x="{{ c.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v|num }}</text>
+    {% endfor %}
+    {% for b in c.bars %}
+      {% if b.h_pass > 0 %}<rect class="p" x="{{ b.x }}" y="{{ b.y_pass }}" width="{{ b.w }}" height="{{ b.h_pass }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
+      {% if b.h_fail > 0 %}<rect class="f" x="{{ b.x }}" y="{{ b.y_fail }}" width="{{ b.w }}" height="{{ b.h_fail }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
+      <rect class="hit" x="{{ b.x }}" y="0" width="{{ b.w }}" height="{{ c.baseline }}" data-day="{{ b.label }}" data-pass="{{ b.passed }}" data-fail="{{ b.failed }}"></rect>
+    {% endfor %}
+    {% for x, l in c.xlabels %}<text class="axis" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
+  </svg>
+{%- endmacro %}
+
 {% macro volume(chart, title='Volume over time', plabel='DMARC pass', flabel='DMARC fail', unit='messages', empty='No report data in this period.') -%}
 <div class="card chart">
   <h2>{{ title }}</h2>
   {% if chart %}
   <div class="legend"><span style="--c: var(--pass)">{{ plabel }}</span><span style="--c: var(--fail)">{{ flabel }}</span></div>
-  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily {{ unit }}, {{ plabel }} and {{ flabel }}" data-unit="{{ unit }}" data-plabel="{{ plabel }}" data-flabel="{{ flabel }}">
-    {% for y, v in chart.yticks %}
-    <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}"></line>
-    <text class="axis" x="{{ chart.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v|num }}</text>
-    {% endfor %}
-    {% for b in chart.bars %}
-      {% if b.h_pass > 0 %}<rect class="p" x="{{ b.x }}" y="{{ b.y_pass }}" width="{{ b.w }}" height="{{ b.h_pass }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
-      {% if b.h_fail > 0 %}<rect class="f" x="{{ b.x }}" y="{{ b.y_fail }}" width="{{ b.w }}" height="{{ b.h_fail }}" rx="{{ 2 if b.w > 6 else 0 }}"></rect>{% endif %}
-      <rect class="hit" x="{{ b.x }}" y="0" width="{{ b.w }}" height="{{ chart.baseline }}" data-day="{{ b.label }}" data-pass="{{ b.passed }}" data-fail="{{ b.failed }}"></rect>
-    {% endfor %}
-    {% for x, l in chart.xlabels %}<text class="axis" x="{{ x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ l }}</text>{% endfor %}
-  </svg>
+  {{ _volume_svg(chart, 'chart-wide', plabel, flabel, unit) }}
+  {% if chart.narrow %}{{ _volume_svg(chart.narrow, 'chart-narrow', plabel, flabel, unit) }}{% endif %}
   {% else %}
   <div class="empty">{{ empty }}</div>
   {% endif %}
