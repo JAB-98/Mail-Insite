@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Mail hygiene · {{ s.app_name }}{% endblock %}
+{% macro mark(v) -%}
+{% if v is none %}<span class="muted" title="Not checked yet">–</span>{% elif v %}<span class="hy-yes" aria-label="Yes">✓</span>{% else %}<span class="hy-no" aria-label="No">✕</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head"><div><div class="sub"><a href="/dashboard">Dashboard</a></div><h1>Mail hygiene</h1>
+  <div class="sub">From each domain's last DNS check (daily), and for DKIM the last 30 days of reports. <a href="/alerts">Check all DNS now</a> on the Alerts page.</div></div></div>
+<form method="get" class="filters nr-filter">
+  <label>Show
+    <select name="missing" onchange="this.form.submit()">
+      <option value="">All domains</option>
+      {% for k, label, _ in checks %}<option value="{{ k }}" {{ 'selected' if missing == k }}>Without {{ label }}</option>{% endfor %}
+    </select></label>
+  {% if customers %}<label>Customer
+    <select name="customer" onchange="this.form.submit()">
+      <option value="">All customers</option>
+      {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if customer and customer.id == c.id }}>{{ c.name }}</option>{% endfor %}
+    </select></label>{% endif %}
+  <noscript><button>Show</button></noscript>
+</form>
+<div class="tiles">
+  {% for h in summ %}<div class="tile"><div class="k">{{ h.label }}</div><div class="v {{ h.level or '' }}">{{ ('%.0f%%'|format(h.pct)) if h.pct is not none else '–' }}</div><div class="n">{{ h.ok }} of {{ h.checked }} domains</div></div>{% endfor %}
+</div>
+<div class="card">
+  <h2>{{ rows|length }} domain{{ 's' if rows|length != 1 }}</h2>
+  {% if rows %}
+  <div class="tbl-wrap"><table class="hy-table">
+    <thead><tr><th>Domain</th>{% for k, label, desc in checks %}<th class="c" title="{{ desc }}">{{ label }}</th>{% endfor %}<th>Policy</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr><td><a href="/domains/{{ r.domain.name }}">{{ r.domain.name }}</a>{% if r.domain.customer and not customer %}<div class="muted" style="font-size:12px">{{ r.domain.customer.name }}</div>{% endif %}</td>
+      {% for k, _, _ in checks %}<td class="c">{{ mark(r.checks[k]) }}</td>{% endfor %}
+      <td>{% if r.policy %}<code>p={{ r.policy }}</code>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No domains match.</div>{% endif %}
+  <p class="muted" style="margin-bottom:0;font-size:13px">– means the domain has not been checked since this was added; the next daily DNS check fills it in.</p>
+</div>
+{% endblock %}

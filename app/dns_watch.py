@@ -58,6 +58,7 @@ def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict,
     get(f"_smtp._tls.{name}", "TXT", "v=tlsrptv1")
     get(f"_mta-sts.{name}", "TXT", "v=stsv1")
     get(f"default._bimi.{name}", "TXT", "v=bimi1")
+    get(name, "DS")  # DNSSEC: a DS record at the parent zone
     for sel in selectors:
         get(f"{sel}._domainkey.{name}", "TXT")
     # SPF is stored under a clearer key

@@ -28,7 +28,9 @@ For anyone with Reid for a name it costs $7 per company
 * **Dashboard**: DMARC, SPF, DKIM and TLS pass rates as glass-style daily line
   charts over the chosen range (7 days to all time), one combined chart plus a
   card per measure with its overall rate and trend, and a count of domains
-  sending reports. Filter by customer; hover or use the arrow keys for each
+  sending reports and a **mail hygiene** card (SPF, DKIM, DMARC enforced,
+  DNSSEC, MTA-STS, TLS-RPT, BIMI and more, as a share of domains, with a
+  per-domain table behind it). Filter by customer; hover or use the arrow keys for each
   day's numbers, or open them as a table.
 * **Reports**: a client-friendly **email security report** per customer (grade
   A to F, plain-language status for each domain, pass-rate chart, recommended

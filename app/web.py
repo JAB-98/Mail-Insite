@@ -192,7 +192,15 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         combined=rate_chart(points, keys), metrics=metrics, points=points, keys=keys,
         relayed=stats.relayed_totals(db, since, ids),
         reporting=_reporting_counts(stats.reporting_status(db, s, scope=ids)) if s.dmarc_enabled else None,
+        hygiene=_hygiene(db, s, ids, since),
     )
+
+
+def _hygiene(db, s, ids, since) -> dict:
+    from . import hygiene
+
+    rs = hygiene.rows(db, s, ids, since)
+    return {"total": len(rs), "items": hygiene.summary(rs, s)}
 
 
 def _reporting_counts(rows) -> dict:
@@ -512,7 +520,17 @@ def healthz(db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-from . import integrations, routes_admin, routes_alerts, routes_customers, routes_tools, routes_users, saml, summary  # noqa: E402
+from . import (  # noqa: E402
+    hygiene,
+    integrations,
+    routes_admin,
+    routes_alerts,
+    routes_customers,
+    routes_tools,
+    routes_users,
+    saml,
+    summary,
+)
 
 app.include_router(routes_admin.router)
 app.include_router(routes_customers.router)
@@ -522,3 +540,4 @@ app.include_router(integrations.router)
 app.include_router(routes_tools.router)
 app.include_router(routes_alerts.router)
 app.include_router(summary.router)
+app.include_router(hygiene.router)

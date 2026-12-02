@@ -152,7 +152,7 @@ def evaluate(db: Session, s: Settings, now: datetime) -> tuple[list[Candidate], 
         for ch in rows:
             d = by_id.get(ch.domain_id)
             removed = bool(ch.old) and not ch.new
-            label = {"SPF": "SPF record", "MX": "MX records"}.get(ch.rtype, f"{ch.rtype} record")
+            label = {"SPF": "SPF record", "MX": "MX records", "DS": "DS record (DNSSEC)"}.get(ch.rtype, f"{ch.rtype} record")
             out.append(Candidate(
                 f"dnschange:{ch.id}", "dns_change", "warning" if removed or ch.name.startswith("_dmarc.") else "info",
                 f"{label} {'removed' if removed else 'changed'} at {ch.name}",

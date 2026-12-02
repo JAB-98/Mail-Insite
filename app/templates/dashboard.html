@@ -94,6 +94,21 @@
   </div>
   {% endfor %}
 </div>
+{% if hygiene and hygiene.total %}
+<div class="glass hygiene">
+  <div class="hy-head"><div><h2>Mail hygiene</h2><div class="muted">{{ hygiene.total|num }} domain{{ 's' if hygiene.total != 1 }}{% if customer %} for {{ customer.name }}{% endif %}</div></div>
+    <a href="/hygiene{{ ('?customer=' ~ customer.id) if customer }}">View</a></div>
+  <div class="hy-list">
+  {% for h in hygiene['items'] %}
+    <a class="hy-row" href="/hygiene?missing={{ h.key }}{{ ('&customer=' ~ customer.id) if customer }}" title="{{ h.desc }}">
+      <div class="hy-top"><span class="hy-label">{{ h.label }}</span><span class="hy-pct {{ h.level or 'muted' }}">{{ ('%.0f%%'|format(h.pct)) if h.pct is not none else '–' }}</span></div>
+      <div class="hy-bar" role="img" aria-label="{{ h.label }}: {{ h.ok }} of {{ h.checked }} domains"><i class="{{ h.level or '' }}" style="width:{{ h.pct or 0 }}%"></i></div>
+      <div class="hy-n">{{ h.ok|num }} of {{ h.checked|num }} domains{% if h.checked < h.total %} <span class="muted">({{ h.total - h.checked }} {{ 'with no data' if h.key in ['passing', 'tls_ok'] else 'not checked yet' }})</span>{% endif %}</div>
+    </a>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
 <details class="glass data-table">
   <summary>Show the numbers as a table</summary>
   <div class="tbl-wrap"><table>
