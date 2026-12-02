@@ -206,6 +206,43 @@ def source_table(db: Session, since=None, domain_ids=None, limit: int = 100) -> 
     return rows
 
 
+@dataclass
+class FromDomain:
+    """Mail from one sender under one From (header) domain."""
+    name: str
+    totals: Totals = field(default_factory=Totals)
+    envelope_froms: set[str] = field(default_factory=set)
+
+
+def source_domains(db: Session, since=None, domain_ids=None, ips: list[str] | None = None) -> dict[str, dict[str, FromDomain]]:
+    """Per source IP: totals per From domain, with the envelope (SPF) domains seen."""
+    if not ips:
+        return {}
+    stmt = (
+        _filtered(select(Record.source_ip, Record.header_from, Record.envelope_from, *_AGG), since, domain_ids)
+        .where(Record.source_ip.in_(ips))
+        .group_by(Record.source_ip, Record.header_from, Record.envelope_from)
+    )
+    out: dict[str, dict[str, FromDomain]] = {}
+    for row in db.execute(stmt):
+        ip, hf, env = row[0], (row[1] or "(none)").lower(), (row[2] or "").lower()
+        fd = out.setdefault(ip, {}).setdefault(hf, FromDomain(hf))
+        add_totals(fd.totals, _totals(row))
+        if env:
+            fd.envelope_froms.add(env)
+    return out
+
+
+def add_totals(into: Totals, t: Totals) -> None:
+    into.messages += t.messages
+    into.passed += t.passed
+    into.dkim += t.dkim
+    into.spf += t.spf
+    into.quarantined += t.quarantined
+    into.rejected += t.rejected
+    into.reports += t.reports  # an upper bound when summed across groups
+
+
 def reporter_table(db: Session, since=None, domain_ids=None) -> list[tuple[str, Totals]]:
     stmt = (
         _filtered(select(Report.org_name, *_AGG), since, domain_ids)

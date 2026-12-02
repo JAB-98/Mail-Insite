@@ -39,7 +39,7 @@
   </table></div>
   {% else %}<div class="empty">No domains yet. <a href="/customers/{{ customer.id }}/dns">Add domains</a>.</div>{% endif %}
 </div>
-{% if s.dmarc_enabled %}<div class="card"><h2>Sending services</h2>{{ services_table(services) }}</div>
+{% if s.dmarc_enabled %}<div class="card"><h2>Top senders</h2><p class="muted" style="margin-top:0">Most mail first. Open a sender to see its mail per domain.</p>{{ services_table(services, limit=15) }}</div>
 <div class="card"><h2>Top sending sources</h2>{{ sources_table(sources, infos) }}</div>{% endif %}
 {% if me and me.has_role('editor') %}
 <div class="grid2">

@@ -23,9 +23,9 @@
 {{ tiles(totals) }}
 {{ volume(chart) }}
 <div class="card">
-  <h2>Sending services</h2>
-  <p class="muted" style="margin-top:0">Senders grouped by the service they belong to, found from reverse DNS, network owner and DKIM signatures.</p>
-  {{ services_table(services) }}
+  <h2>Top senders</h2>
+  <p class="muted" style="margin-top:0">Who sends mail as {{ domain.name }}, most mail first. Senders are grouped by the service they belong to (from reverse DNS, network owner and DKIM signatures). Open a sender to see its mail per From domain, including subdomains.</p>
+  {{ services_table(services, limit=15) }}
 </div>
 <div class="card">
   <h2>Sending sources</h2>

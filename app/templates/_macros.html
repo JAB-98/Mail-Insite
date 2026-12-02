@@ -68,14 +68,17 @@
 {% else %}<div class="empty">No sources in this period.</div>{% endif %}
 {%- endmacro %}
 
-{% macro services_table(services) -%}
+{% macro services_table(services, limit=None) -%}
 {% if services %}
-<div class="tbl-wrap"><table>
-  <thead><tr><th>Service</th><th class="r">IPs</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th>What to do</th></tr></thead>
+<div class="tbl-wrap"><table class="senders">
+  <thead><tr><th>Sender</th><th class="r">IPs</th><th class="r">Messages</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th>What to do</th></tr></thead>
   <tbody>
-  {% for r in services %}
-  <tr>
-    <td><strong>{{ r.label }}</strong>{% if r.header_froms %}<div class="muted" style="font-size:12px">{{ r.header_froms|sort|join(', ') }}</div>{% endif %}</td>
+  {% for r in (services[:limit] if limit else services) %}
+  {% set doms = r.domain_rows %}
+  <tr class="sender-row">
+    <td><strong>{{ r.label }}</strong>
+      {% if doms %}<div class="muted" style="font-size:12px">{% for d in doms[:3] %}{{ d.name }} ({{ d.totals.messages|num }}){{ ', ' if not loop.last }}{% endfor %}{% if doms|length > 3 %} and {{ doms|length - 3 }} more{% endif %}</div>
+      {% elif r.header_froms %}<div class="muted" style="font-size:12px">{{ r.header_froms|sort|join(', ') }}</div>{% endif %}</td>
     <td class="r">{{ r.ips|length }}</td>
     <td class="r">{{ r.messages|num }}</td>
     <td class="r {{ r.pass_pct|pct_class }}">{{ r.pass_pct|pct }}</td>
@@ -83,9 +86,32 @@
     <td class="r">{{ r.spf_pct|pct }}</td>
     <td style="font-size:13px;min-width:240px">{% if r.hints %}{% for h in r.hints %}<div>{{ h }}</div>{% endfor %}{% else %}<span class="pill good">✓ Passing</span>{% endif %}</td>
   </tr>
+  {% if doms %}
+  <tr class="sender-domains"><td colspan="7">
+    <details {{ 'open' if loop.first }}><summary>Breakdown by From domain ({{ doms|length }})</summary>
+    <table class="sub-table">
+      <thead><tr><th>From domain</th><th class="r">Messages</th><th class="r">Share</th><th>DMARC pass</th><th class="r">DKIM</th><th class="r">SPF</th><th>Envelope from (SPF domain)</th></tr></thead>
+      <tbody>
+      {% for d in doms %}
+      <tr>
+        <td class="mono">{{ d.name }}</td>
+        <td class="r">{{ d.totals.messages|num }}</td>
+        <td class="r muted">{{ ((100.0 * d.totals.messages / r.messages) if r.messages else None)|pct }}</td>
+        <td class="r {{ d.totals.pass_pct|pct_class }}">{{ d.totals.pass_pct|pct }}</td>
+        <td class="r">{{ d.totals.dkim_pct|pct }}</td>
+        <td class="r">{{ d.totals.spf_pct|pct }}</td>
+        <td class="muted" style="font-size:12px">{{ d.envelope_froms|sort|join(', ') or '–' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </details>
+  </td></tr>
+  {% endif %}
   {% endfor %}
   </tbody>
 </table></div>
+{% if limit and services|length > limit %}<p class="muted" style="margin-bottom:0">Showing the top {{ limit }} of {{ services|length }} senders.</p>{% endif %}
 {% else %}<div class="empty">No senders in this period.</div>{% endif %}
 {%- endmacro %}
 

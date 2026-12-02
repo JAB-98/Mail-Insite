@@ -224,6 +224,12 @@ class ServiceRow:
     spf_pass: int = 0
     header_froms: set[str] = field(default_factory=set)
     hints: list[str] = field(default_factory=list)
+    domains: dict = field(default_factory=dict)  # From domain -> stats.FromDomain
+
+    @property
+    def domain_rows(self) -> list:
+        """From domains for this sender, most mail first."""
+        return sorted(self.domains.values(), key=lambda d: (-d.totals.messages, d.name))
 
     def pct(self, n: int) -> float | None:
         return 100.0 * n / self.messages if self.messages else None
@@ -245,8 +251,11 @@ class ServiceRow:
         return self.messages - self.dmarc_pass
 
 
-def group_services(sources, infos: dict[str, Info]) -> list[ServiceRow]:
-    """Roll source rows (stats.SourceRow) up into one row per service (or network owner)."""
+def group_services(sources, infos: dict[str, Info], by_domain: dict | None = None) -> list[ServiceRow]:
+    """Roll source rows (stats.SourceRow) up into one row per service (or network owner).
+    by_domain (stats.source_domains) adds the per-From-domain breakdown."""
+    from .stats import FromDomain, add_totals
+
     groups: dict[str, ServiceRow] = {}
     for src in sources:
         info = infos.get(src.source_ip) or Info(src.source_ip)
@@ -261,6 +270,10 @@ def group_services(sources, infos: dict[str, Info]) -> list[ServiceRow]:
         row.dkim_pass += t.dkim
         row.spf_pass += t.spf
         row.header_froms.update(src.header_froms)
+        for name, fd in ((by_domain or {}).get(src.source_ip) or {}).items():
+            agg = row.domains.setdefault(name, FromDomain(name))
+            add_totals(agg.totals, fd.totals)
+            agg.envelope_froms |= fd.envelope_froms
     for row in groups.values():
         row.hints = advice(row)
     return sorted(groups.values(), key=lambda r: -r.messages)
@@ -295,7 +308,9 @@ def dkim_domains_by_ip(db: Session, since, domain_ids=None) -> dict[str, list[st
     """DKIM signing domains seen per source IP in the period (helps identify services)."""
     from .models import Record, Report
 
-    q = select(Record.source_ip, Record.dkim_results).join(Report).where(Report.date_begin >= since)
+    q = select(Record.source_ip, Record.dkim_results).join(Report)
+    if since is not None:  # None: all time
+        q = q.where(Report.date_begin >= since)
     if domain_ids is not None:
         q = q.where(Report.domain_id.in_(domain_ids or [-1]))
     out: dict[str, set[str]] = {}
@@ -310,5 +325,7 @@ def dkim_domains_by_ip(db: Session, since, domain_ids=None) -> dict[str, list[st
 def for_sources(db: Session, sources, since, domain_ids, lookup) -> tuple[dict[str, Info], list[ServiceRow]]:
     """Info per source IP plus the per-service summary, for a dashboard page."""
     ips = [x.source_ip for x in sources]
+    from .stats import source_domains
+
     infos = describe(db, ips, lookup, dkim_domains=dkim_domains_by_ip(db, since, domain_ids) if ips else {})
-    return infos, group_services(sources, infos)
+    return infos, group_services(sources, infos, source_domains(db, since, domain_ids, ips))

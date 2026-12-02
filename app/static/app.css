@@ -223,3 +223,8 @@ form.stack input[type=number] { display: block; width: 100%; margin-top: 4px; }
 .sev-critical { color: var(--bad-ink); font-weight: 600; }
 .settings-tabs { overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
 .settings-tabs a:last-child { margin-left: auto; }
+tr.sender-row td { border-bottom: 0; }
+tr.sender-domains > td { padding-top: 0; }
+tr.sender-domains summary { font-size: 13px; color: var(--ink-2); cursor: pointer; }
+table.sub-table { margin: 6px 0 4px; font-size: 13px; background: var(--chip); border-radius: 6px; }
+table.sub-table th, table.sub-table td { padding: 5px 10px; }
