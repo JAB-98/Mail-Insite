@@ -47,7 +47,7 @@ $pub = (Get-Content $HOME\.ssh\mail-insite-release.pub -Raw).Split(' ')[0..1] -j
 git add deploy/keys/allowed_signers; git commit -m "Add release signing key"; git push
 ```
 
-Then sign with `.\scripts\sign-release.ps1 v1.4.0 -Publish` (if scripts are blocked, run
+Then sign with `.\scripts\sign-release.ps1 v1.5.0 -Publish` (if scripts are blocked, run
 `Set-ExecutionPolicy -Scope Process Bypass` first).
 
 ## Publishing a release
@@ -55,8 +55,8 @@ Then sign with `.\scripts\sign-release.ps1 v1.4.0 -Publish` (if scripts are bloc
 Bump `VERSION`, commit and push, then:
 
 ```sh
-scripts/sign-release.sh v1.4.0             # builds, signs and verifies into dist/
-scripts/sign-release.sh v1.4.0 --publish   # also tags and uploads the release with gh
+scripts/sign-release.sh v1.5.0             # builds, signs and verifies into dist/
+scripts/sign-release.sh v1.5.0 --publish   # also tags and uploads the release with gh
 ```
 
 ## Rotating the key

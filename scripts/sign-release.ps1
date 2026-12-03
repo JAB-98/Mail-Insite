@@ -49,7 +49,13 @@ if ($LASTEXITCODE -ne 0) { Fail "The signature did not verify against deploy/key
 Write-Host "Signed release files are in $out" -ForegroundColor Green
 
 if ($Publish) {
-    git tag -a $Tag -m "Mail Insite $ver" $commit 2>$null
+    # Reuse an existing tag only if it is on this commit.
+    $existing = git rev-parse -q --verify "refs/tags/$Tag^{commit}"
+    if ($existing) {
+        if ($existing.Trim() -ne $commit) { Fail "Tag $Tag already exists on another commit ($($existing.Trim().Substring(0,7))). Bump VERSION for a new release, or delete the tag with: git tag -d $Tag; git push origin :refs/tags/$Tag" }
+    } else {
+        Run git @("tag", "-a", $Tag, "-m", "Mail Insite $ver", $commit)
+    }
     Run git @("push", "origin", $Tag)
     Run gh @("release", "create", $Tag, "--title", "Mail Insite $ver", "--notes", "See CHANGELOG.md",
         "$out/$name.tar.gz", "$out/SHA256SUMS", "$out/SHA256SUMS.sig")

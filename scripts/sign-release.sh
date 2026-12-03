@@ -42,7 +42,13 @@ ssh-keygen -Y verify -f deploy/keys/allowed_signers -I releases@mail-insite -n m
 echo "Signed release files are in $OUT"
 
 if [ "$PUBLISH" -eq 1 ]; then
-  git tag -a "$TAG" -m "Mail Insite $VER" "$COMMIT" 2>/dev/null || true
+  existing=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)
+  if [ -z "$existing" ]; then
+    git tag -a "$TAG" -m "Mail Insite $VER" "$COMMIT"
+  elif [ "$existing" != "$COMMIT" ]; then
+    echo "Tag $TAG already exists on another commit (${existing:0:7}). Bump VERSION, or delete it: git tag -d $TAG && git push origin :refs/tags/$TAG" >&2
+    exit 1
+  fi
   git push origin "$TAG"
   gh release create "$TAG" --title "Mail Insite $VER" --notes "See CHANGELOG.md" \
     "$OUT/$NAME.tar.gz" "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.sig"

@@ -528,7 +528,7 @@ Bump `VERSION`, add a `CHANGELOG.md` entry, commit and push, then build and sign
 release on the computer that holds the signing key:
 
 ```bash
-scripts/sign-release.sh v1.4.0 --publish   # tarball + SHA256SUMS + SHA256SUMS.sig, tag, GitHub release
+scripts/sign-release.sh v1.5.0 --publish   # tarball + SHA256SUMS + SHA256SUMS.sig, tag, GitHub release
 ```
 
 LXC installs only update to releases signed this way. `make up` bakes the version,
