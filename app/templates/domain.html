@@ -144,7 +144,7 @@
 <details class="card danger-zone" id="delete">
   <summary>Delete this domain and its data</summary>
   <form method="post" action="/domains/{{ domain.name }}/delete" class="stack" style="margin-top:12px"
-        onsubmit="return confirm('Delete {{ domain.name }} and all of its data? This cannot be undone.')">
+        data-confirm="Delete {{ domain.name }} and all of its data? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
     <p style="margin:0">Deletes {{ domain.name }} with every DMARC report, TLS-RPT result, DNS history entry and alert for it, and received emails that held only its data. This cannot be undone.</p>
     <p class="muted" style="margin:0;font-size:13px">If the domain's DMARC or TLS-RPT record still sends reports here, it comes back when the next report arrives. To stop that, remove the record, or turn monitoring off above instead of deleting.</p>
     <label>Type <strong>{{ domain.name }}</strong> to confirm<input type="text" name="confirm" autocomplete="off" required pattern="{{ domain.name|replace('.', '\\.') }}" spellcheck="false"></label>

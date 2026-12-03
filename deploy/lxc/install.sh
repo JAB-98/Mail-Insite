@@ -287,14 +287,16 @@ fi
 # Kept outside the database; back it up separately (without it saved secrets can't be read).
 KEY_FILE=$ETC_DIR/secret.key
 if [ ! -s "$KEY_FILE" ]; then
-  if [ -s "$DATA_DIR/secret.key" ]; then  # created by the app before 1.4 moved it here
+  if [ -s "$DATA_DIR/secret.key" ] && [ ! -L "$DATA_DIR/secret.key" ]; then  # created by the app before 1.4 moved it here
     mv "$DATA_DIR/secret.key" "$KEY_FILE"
-  else
+    [ -L "$KEY_FILE" ] && rm -f "$KEY_FILE"  # swapped for a symlink in the meantime: never trust it
+  fi
+  if [ ! -s "$KEY_FILE" ]; then
     say "Creating the encryption key for saved secrets ($KEY_FILE)"
     (umask 077; "$APP_DIR/venv/bin/python" -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" > "$KEY_FILE")
   fi
 fi
-chown root:"$SVC_USER" "$KEY_FILE"
+chown -h root:"$SVC_USER" "$KEY_FILE"
 chmod 0640 "$KEY_FILE"
 grep -q '^MAIL_INSITE_SECRET_KEY_FILE=' "$ENV_FILE" || echo "MAIL_INSITE_SECRET_KEY_FILE=$KEY_FILE" >> "$ENV_FILE"
 grep -q '^TRUSTED_PROXIES=' "$ENV_FILE" || cat >> "$ENV_FILE" <<ENV

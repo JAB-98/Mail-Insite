@@ -69,6 +69,7 @@ class Settings:
     relay_keep_days: int = 90  # delete relayed failing records older than this (0 = keep them)
     jobs_last_relay_tidy: str = ""
     jobs_last_hygiene: str = ""
+    reports_add_domains: bool = True  # a report for an unknown domain adds it (off: only domains added here)
     hygiene_backfilled: bool = False
     relay_use_reasons: bool = True  # also trust receivers' forwarded / trusted_forwarder / mailing_list
     # Integrations

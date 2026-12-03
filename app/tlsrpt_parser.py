@@ -84,6 +84,10 @@ def parse_tls_report(doc: bytes) -> ParsedTlsReport:
         domain = str(pol.get("policy-domain") or "").lower().rstrip(".")
         if not domain:
             raise TlsReportParseError("Policy without policy-domain")
+        from .dmarc_record import is_valid_domain
+
+        if not is_valid_domain(domain):
+            raise TlsReportParseError("The report's policy domain is not a valid domain name")
         policies.append(
             ParsedTlsPolicy(
                 policy_domain=domain,

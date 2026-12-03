@@ -54,10 +54,25 @@ class TurnedOff(Exception):
     """Reporting is switched off for this domain (or its customer)."""
 
 
+class NotAdded(TurnedOff):
+    """A report for a domain that hasn't been added, while new domains from reports are refused."""
+
+
+def domain_for_report(db: Session, name: str) -> Domain:
+    """The domain a report is for, created if new and the setting allows it."""
+    from . import settings as app_settings
+
+    name = name.lower().rstrip(".")
+    dom = db.scalar(select(Domain).where(Domain.name == name))
+    if dom is None and not app_settings.load(db).reports_add_domains:
+        raise NotAdded(name)
+    return dom or get_or_create_domain(db, name)
+
+
 def store_report(db: Session, parsed: ParsedReport, incoming_id: int | None = None) -> bool:
     """Insert a report. Returns False if it was already stored (duplicate).
     Raises TurnedOff when DMARC monitoring is off for the domain."""
-    dom = get_or_create_domain(db, parsed.policy_domain)
+    dom = domain_for_report(db, parsed.policy_domain)
     if not dom.monitors("dmarc"):
         raise TurnedOff(dom.name)
     exists = db.scalar(
@@ -128,7 +143,11 @@ def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | No
     )
     skipped = []
     for p in parsed.policies:
-        dom = get_or_create_domain(db, p.policy_domain)
+        try:
+            dom = domain_for_report(db, p.policy_domain)
+        except NotAdded:
+            skipped.append(p.policy_domain)
+            continue
         if not dom.monitors("tlsrpt"):
             skipped.append(dom.name)
             continue
@@ -157,10 +176,13 @@ def store_tls_report(db: Session, parsed: ParsedTlsReport, incoming_id: int | No
 def _finish(db: Session, incoming: IncomingMessage, ex: Extracted) -> IncomingMessage:
     new = 0
     off: list[str] = []
+    not_added: list[str] = []
     for parsed in ex.dmarc:
         try:
             if store_report(db, parsed, incoming.id):
                 new += 1
+        except NotAdded as exc:
+            not_added.append(str(exc))
         except TurnedOff as exc:
             off.append(str(exc))
     for parsed in ex.tls:
@@ -171,7 +193,9 @@ def _finish(db: Session, incoming: IncomingMessage, ex: Extracted) -> IncomingMe
             off.append(str(exc))
     if off:
         ex.errors.append("Not stored: reporting is turned off for " + ", ".join(dict.fromkeys(off)))
-    found = len(ex.dmarc) + len(ex.tls) - len(off)
+    if not_added:
+        ex.errors.append("Not stored: domain not added here (new domains from reports are turned off) " + ", ".join(dict.fromkeys(not_added)))
+    found = len(ex.dmarc) + len(ex.tls) - len(off) - len(not_added)
     if incoming.mailbox is None:
         incoming.mailbox = "tlsrpt" if ex.tls and not ex.dmarc else "dmarc" if ex.dmarc else None
     incoming.reports_found = found

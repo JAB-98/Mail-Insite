@@ -44,7 +44,7 @@
       {% for d in c.missing %}
       <label class="check"><input type="checkbox" name="domains" value="{{ d }}" checked> <span><a href="/domains/{{ d }}">{{ d }}</a><small>Assigned to {{ c.name }} here</small></span></label>
       {% endfor %}
-      <div class="actions" style="justify-content:flex-start"><button name="action" value="remove" onclick="return confirm('Remove the ticked domains from {{ c.name|e }}? Their report history is kept.')">Remove from {{ c.name }}</button><button name="action" value="ignore">Ignore</button></div>
+      <div class="actions" style="justify-content:flex-start"><button name="action" value="remove" data-confirm="Remove the ticked domains from {{ c.name }}? Their report history is kept." onclick="return confirm(this.dataset.confirm)">Remove from {{ c.name }}</button><button name="action" value="ignore">Ignore</button></div>
     </form>
     {% endif %}
   </div>

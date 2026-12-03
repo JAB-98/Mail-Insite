@@ -298,3 +298,103 @@ def test_settings_tabs(client):
     assert "section=privacy" in r.headers["location"]
     assert 'id="privacy"' in client.get(r.headers["location"]).text
     assert 'id="alerts"' in client.get("/settings?tab=alerts").text
+
+
+# ------------------------------------------------------------------ hardening (security review 2026-12-03)
+
+def test_archive_limits():
+    import gzip
+    import io
+    import zipfile
+
+    import pytest
+
+    from app import config
+    from app.parser import ReportParseError, payload_to_xml_documents
+
+    xml = b"<feedback/>"
+    # nested too deep: gzip(gzip(gzip(gzip(xml))))
+    data = xml
+    for _ in range(4):
+        data = gzip.compress(data)
+    with pytest.raises(ReportParseError):
+        payload_to_xml_documents(data)
+    assert payload_to_xml_documents(gzip.compress(gzip.compress(xml))) == [xml]
+    # too many members
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for i in range(60):
+            zf.writestr(f"r{i}.xml", xml)
+    with pytest.raises(ReportParseError):
+        payload_to_xml_documents(buf.getvalue())
+    # members that each fit but together exceed the total allowance
+    old = config.MAX_REPORT_BYTES
+    config.MAX_REPORT_BYTES = 1000
+    try:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for i in range(3):
+                zf.writestr(f"r{i}.xml", b"<" + b"a" * 600 + b"/>")
+        with pytest.raises(ReportParseError):
+            payload_to_xml_documents(buf.getvalue())
+    finally:
+        config.MAX_REPORT_BYTES = old
+
+
+def test_safe_local_path():
+    from app.auth import safe_local_path
+
+    assert safe_local_path("/domains?x=1") == "/domains?x=1"
+    for bad in ("//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example", "evil", ""):
+        assert safe_local_path(bad) == "/"
+
+
+def test_cross_site_posts_refused_and_headers(client, db):
+    from conftest import configure
+
+    configure(db)
+    r = client.post("/logout", headers={"origin": "https://evil.example"}, follow_redirects=False)
+    assert r.status_code == 403
+    r = client.post("/logout", headers={"origin": "http://testserver"}, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post("/logout", headers={"referer": "https://sub.testserver.evil/x"}, follow_redirects=False)
+    assert r.status_code == 403
+    page = client.get("/dashboard")
+    assert page.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert page.headers["x-content-type-options"] == "nosniff"
+
+
+def test_confirm_dialogs_do_not_run_names_as_script(client, db):
+    from conftest import configure
+
+    from app.models import Customer
+
+    configure(db)
+    db.add(Customer(name="x');alert(1);//"))
+    db.commit()
+    cid = db.query(Customer).one().id
+    page = client.get(f"/customers/{cid}").text
+    assert "confirm('" not in page and "confirm(this.dataset.confirm)" in page
+
+
+def test_reports_for_unknown_or_invalid_domains(db):
+    from conftest import configure
+    from test_app import NS_XML
+
+    from app import ingest
+    from app import settings as app_settings
+    from app.models import Domain
+
+    configure(db)
+    dom = NS_XML.split(b"<domain>")[1].split(b"</domain>")[0].decode()
+    bad = NS_XML.replace(f"<domain>{dom}</domain>".encode(), b"<domain>not a domain/../x</domain>")
+    inc = ingest.ingest_upload(db, bad, "bad.xml")
+    assert inc.reports_new == 0 and "not a valid domain" in (inc.error or "")
+    assert db.query(Domain).count() == 0
+    # refusing new domains: unknown domain not created, known domain still stored
+    app_settings.save(db, reports_add_domains=False)
+    inc = ingest.ingest_upload(db, NS_XML, "x.xml")
+    assert inc.reports_new == 0 and "not added here" in (inc.error or "") and db.query(Domain).count() == 0
+    db.add(Domain(name=dom.lower()))
+    db.commit()
+    assert ingest.ingest_upload(db, NS_XML, "y.xml").reports_new == 1

@@ -28,7 +28,9 @@ def _range(request: Request):
 
 
 def _safe_next(url: str, default: str) -> str:
-    return url if url.startswith("/") and not url.startswith("//") else default
+    from .auth import safe_local_path
+
+    return safe_local_path(url, default)
 
 
 def _parse_domains(text: str) -> tuple[list[str], list[str]]:

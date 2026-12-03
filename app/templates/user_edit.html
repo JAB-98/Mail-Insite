@@ -22,7 +22,7 @@
   <div class="card">
     <h2>Remove</h2>
     <p class="muted">Deleting a user removes their access. Reports and customers are not affected.</p>
-    <form method="post" action="/users/{{ u.id }}/delete" onsubmit="return confirm('Delete {{ u.username|e }}?')"><button>Delete user</button></form>
+    <form method="post" action="/users/{{ u.id }}/delete" data-confirm="Delete {{ u.username }}?" onsubmit="return confirm(this.dataset.confirm)"><button>Delete user</button></form>
     <h2 style="margin-top:18px">Sessions</h2>
     <p class="muted">Changing the role, access, password or turning the user off signs them out everywhere. You can also do it now:</p>
     <form method="post" action="/users/{{ u.id }}/sign-out"><button>Sign {{ u.username }} out everywhere</button></form>

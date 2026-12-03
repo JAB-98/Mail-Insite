@@ -53,7 +53,7 @@
       <a href="/domains/{{ domain }}">Statistics</a>
       {% if dmarc_on %}<a href="/tools/check?domain={{ domain }}">Check DMARC</a>{% endif %}
       {% if tls_on %}<a href="/tools/tlsrpt/check?domain={{ domain }}">Check TLS-RPT</a>{% endif %}
-      {% if can_edit %}<form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" onsubmit="return confirm('Remove {{ domain }} from {{ customer.name|e }}? Report history is kept.')"><button class="link">Remove</button></form>{% endif %}
+      {% if can_edit %}<form method="post" action="/customers/{{ customer.id }}/domains/{{ domain }}/remove" style="display:inline" data-confirm="Remove {{ domain }} from {{ customer.name }}? Report history is kept." onsubmit="return confirm(this.dataset.confirm)"><button class="link">Remove</button></form>{% endif %}
     </span>
   </h3>
   {% if recs %}{{ record_table(recs, show_zone=True) }}{% else %}<p class="muted" style="margin:0">Turn on DMARC or TLS-RPT in Settings to see records.</p>{% endif %}

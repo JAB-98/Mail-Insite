@@ -16,7 +16,7 @@
     <h2>Create the admin account</h2>
     {% if has_account %}<div class="alert">An admin account already exists. Enter the setup code and a new password to continue.</div>{% endif %}
     <label>Setup code <small>Printed in the web container's log on first start. Run <code>docker compose logs web | grep -A1 "setup code"</code> on the server.</small>
-      <input type="text" name="code" required autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="font-family:var(--mono);max-width:220px"></label>
+      <input type="text" name="code" required autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" style="font-family:var(--mono);max-width:260px"></label>
     <label>Username<input type="text" name="username" value="{{ s.admin_user or 'admin' }}" required autocomplete="username"></label>
     <label>Password <small>At least 10 characters.</small><input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
     <label>Repeat password<input type="password" name="password2" minlength="10" required autocomplete="new-password"></label>

@@ -38,6 +38,7 @@
   <label class="check"><input type="checkbox" name="tlsrpt_enabled" {{ 'checked' if s.tlsrpt_enabled }}> <span>Receive and report SMTP TLS reports<small>When off, the TLS-RPT mailbox rejects mail and TLS pages are hidden.</small></span></label>
   <label style="margin-bottom:0">Mailbox name <input type="text" name="tlsrpt_mailbox" value="{{ s.tlsrpt_mailbox }}" required pattern="[a-z0-9][a-z0-9._\-]*"></label>
 </fieldset>
+<label class="check"><input type="checkbox" name="reports_add_domains" {{ 'checked' if s.reports_add_domains }}> <span>Add new domains when their reports arrive<small>Anyone can send a report to this server. Turn this off once your domains are set up, so reports for domains you haven't added are refused instead of creating them.</small></span></label>
 {%- endmacro %}
 
 {% macro tls_fields(s) -%}

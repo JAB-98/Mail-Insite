@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.1 (2026-12-03)
+
+Security fixes from a review of the whole project.
+
+* Fix (stored XSS): a customer or user name containing a quote could run script in the "Delete ...?" confirmation on the customer, DNS setup, IT Glue check and user pages. Confirmations no longer put names inside script.
+* Fix (privilege escalation on LXC installs): the root update runner wrote its log and status into the app's data folder and followed symlinks there, so a compromised web app could have changed root-owned files. It now writes them as the app's user. The installer no longer follows a symlink when moving an old encryption key.
+* Cross-site form posts are refused: every form post must come from this site (Origin or Referer check), on top of SameSite cookies. This also covers sibling subdomains. SAML responses are exempt.
+* Security headers on every page: Content-Security-Policy (no framing, no plugins, scripts and styles only from this site), X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy same-origin, and HSTS over HTTPS.
+* Report attachments: zip and gzip are unpacked within one size allowance per email, at most 50 files per zip and 3 levels of nesting, so a crafted archive can't exhaust memory.
+* Reports must name a valid domain; anything else is rejected. New setting (Settings, Mailboxes and features): *Add new domains when their reports arrive*. Turn it off once your domains are set up, so reports for domains you haven't added are refused.
+* BIMI and MTA-STS checks no longer fetch from private, loopback or link-local addresses, and read at most the size they need.
+* Sign-in: redirects after sign-in only go to pages on this site (also blocks `/\host` and tab tricks); a wrong user name takes as long as a wrong password; the failure counter's memory is bounded. The first-run setup code is longer (64 bits).
+* The global report CSV can't carry spreadsheet formulas in customer names.
+
 ## 1.5.0 (2026-12-03)
 
 First signed release: native (LXC) installs can update from the web from here on. Windows users can sign releases with `scripts/sign-release.ps1`.

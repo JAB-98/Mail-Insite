@@ -188,6 +188,11 @@ def global_report(request: Request, db: Session = Depends(get_db)):
                   chart=rate_chart(points, keys, 1200, 260, labels=8, narrow=True))
 
 
+def _cell(text: str) -> str:
+    """Stop spreadsheet apps reading a name such as =HYPERLINK(...) as a formula."""
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
 @router.get("/summary/global.csv")
 def global_csv(request: Request, db: Session = Depends(get_db)):
     rkey, since = _range(request)
@@ -199,7 +204,7 @@ def global_csv(request: Request, db: Session = Depends(get_db)):
     for c, m in rows:
         t = m.totals
         r = lambda v: "" if v is None else f"{v:.1f}"  # noqa: E731
-        w.writerow([c.name if c else "(no customer)", m.grade, "" if m.score is None else m.score, m.monitored,
+        w.writerow([_cell(c.name) if c else "(no customer)", m.grade, "" if m.score is None else m.score, m.monitored,
                     m.enforcing, t.messages, r(t.pass_pct), r(t.spf_pct), r(t.dkim_pct), r(m.tls.success_pct),
                     m.silent, m.open_alerts])
     return Response(buf.getvalue(), media_type="text/csv",

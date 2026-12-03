@@ -70,7 +70,7 @@
   <div class="card">
     <h2>Delete customer</h2>
     <p class="muted" style="margin-top:0">Domains and their report history are kept and become unassigned.</p>
-    <form method="post" action="/customers/{{ customer.id }}/delete" onsubmit="return confirm('Delete {{ customer.name|e }}? Domains and reports are kept.')"><button style="color:var(--bad-ink)">Delete {{ customer.name }}</button></form>
+    <form method="post" action="/customers/{{ customer.id }}/delete" data-confirm="Delete {{ customer.name }}? Domains and reports are kept." onsubmit="return confirm(this.dataset.confirm)"><button style="color:var(--bad-ink)">Delete {{ customer.name }}</button></form>
   </div>
 </div>
 {% endif %}

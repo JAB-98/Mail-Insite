@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
@@ -119,6 +119,40 @@ async def auth_middleware(request: Request, call_next):
         return JSONResponse({"error": "authentication required"}, status_code=401)
     target = path + (("?" + request.url.query) if request.url.query else "")
     return RedirectResponse("/login?next=" + quote(target, safe=""), status_code=303)
+
+
+# Paths that receive cross-site form posts by design (the SAML IdP posts its response here).
+CROSS_SITE_POST_OK = ("/saml/",)
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+       "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+
+
+def _same_origin(request: Request) -> bool:
+    """For form posts: the browser's Origin (or, without one, Referer) must be this site.
+    SameSite=Lax cookies already stop most cross-site posts; this also covers sibling
+    subdomains (same site, different origin) and older browsers."""
+    src = request.headers.get("origin") or request.headers.get("referer")
+    if not src:
+        return True  # not sent by a browser (API clients, curl); the cookie still has to be valid
+    if src == "null":
+        return False
+    return urlparse(src).netloc.lower() == (request.headers.get("host") or request.url.netloc).lower()
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    if (request.method not in ("GET", "HEAD", "OPTIONS") and not request.url.path.startswith(CROSS_SITE_POST_OK)
+            and not _same_origin(request)):
+        return PlainTextResponse("Cross-site form posts are not allowed.", status_code=403)
+    resp = await call_next(request)
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("Content-Security-Policy", CSP)
+    if request.url.scheme == "https":
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
 
 
 def _range(request: Request) -> tuple[str, object]:

@@ -13,15 +13,19 @@ DATA_DIR=$(sed -n 's/^DATA_DIR=//p' "$ENV_FILE" 2>/dev/null | tail -1)
 DATA_DIR=${DATA_DIR:-/var/lib/mail-insite}
 REQ="$DATA_DIR/update-request"
 LOG="$DATA_DIR/update.log"
-[ -f "$REQ" ] || exit 0
+[ -e "$REQ" ] || [ -L "$REQ" ] || exit 0
 rm -f "$REQ"
 
+# Everything written into DATA_DIR is written as the app's own user: that folder belongs to
+# the web app, so a file there could be a symlink, and root must never follow it.
+SVC_USER=$(stat -c %U "$DATA_DIR")
+as_app() { if [ "$SVC_USER" = root ]; then "$@"; else runuser -u "$SVC_USER" -- "$@"; fi; }
+
 status() {
-  printf '{"state": "%s", "at": "%s"}\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$DATA_DIR/update-status"
-  chmod 0644 "$DATA_DIR/update-status" "$LOG" 2>/dev/null || true
+  printf '{"state": "%s", "at": "%s"}\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" | as_app tee "$DATA_DIR/update-status" >/dev/null
 }
 
-: > "$LOG"
+as_app sh -c ': > "$1"' _ "$LOG"
 status running
 (
   echo "Update started $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
@@ -31,14 +35,12 @@ status running
   rc=$?
   rm -f "$INSTALLER"
   exit $rc
-) >> "$LOG" 2>&1
-rc=$?
-# strip colour codes so the log reads cleanly in the browser
-sed -i 's/\x1b\[[0-9;]*m//g' "$LOG" 2>/dev/null || true
+) 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | as_app tee -a "$LOG" >/dev/null
+rc=${PIPESTATUS[0]}
 if [ "$rc" -eq 0 ]; then
-  echo "Update finished $(date -u '+%Y-%m-%d %H:%M:%S') UTC" >> "$LOG"
+  echo "Update finished $(date -u '+%Y-%m-%d %H:%M:%S') UTC" | as_app tee -a "$LOG" >/dev/null
   status ok
 else
-  echo "Update failed (exit code $rc)" >> "$LOG"
+  echo "Update failed (exit code $rc)" | as_app tee -a "$LOG" >/dev/null
   status failed
 fi

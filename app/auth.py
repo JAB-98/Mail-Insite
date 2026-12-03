@@ -35,6 +35,19 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def safe_local_path(url: str | None, default: str = "/") -> str:
+    """A same-site path to redirect to after sign-in, or `default`.
+    Refuses anything a browser could read as another site: //host, /\\host, schemes,
+    and control or space characters (browsers drop tabs and newlines inside URLs)."""
+    from urllib.parse import urlsplit
+
+    u = url or ""
+    if not u.startswith("/") or u.startswith("//") or "\\" in u or any(ord(c) < 33 or ord(c) == 127 for c in u):
+        return default
+    parts = urlsplit(u)
+    return u if not parts.scheme and not parts.netloc else default
+
+
 def _serializer(secret: str) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(secret, salt="dmarc-monitor-session")
 
@@ -83,7 +96,7 @@ SETUP_CODE_FILE = config.DATA_DIR / "setup-code"
 def setup_code() -> str:
     global _setup_code
     if _setup_code is None:
-        _setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
+        _setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(4))  # 64 bits
         banner = "=" * 60
         log.warning("\n%s\n  First-run setup code: %s\n  Open the web interface and enter it to start setup.\n%s",
                     banner, _setup_code, banner)

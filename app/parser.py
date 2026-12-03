@@ -73,24 +73,50 @@ def _read_limited(stream, limit: int) -> bytes:
     return data
 
 
-def payload_to_xml_documents(data: bytes, filename: str | None = None) -> list[bytes]:
-    """Return the XML (DMARC) and JSON (TLS-RPT) documents contained in an attachment payload."""
+MAX_MEMBERS = 50  # files in one zip
+MAX_DEPTH = 3     # archives inside archives
+
+
+class _Budget:
+    """Total decompressed bytes allowed for one attachment, shared by everything nested in it."""
+
+    def __init__(self, limit: int):
+        self.left = limit
+
+    def take(self, data: bytes) -> bytes:
+        self.left -= len(data)
+        if self.left < 0:
+            raise ReportParseError("Attachment decompresses to more than the allowed size")
+        return data
+
+
+def payload_to_xml_documents(data: bytes, filename: str | None = None, _budget: _Budget | None = None,
+                             _depth: int = 0) -> list[bytes]:
+    """Return the XML (DMARC) and JSON (TLS-RPT) documents contained in an attachment payload.
+    Zip and gzip are unpacked with limits on total size, member count and nesting, so a
+    crafted archive (zip bomb) can't exhaust memory."""
     limit = config.MAX_REPORT_BYTES
+    budget = _budget or _Budget(limit)
+    if data[:4] == b"PK\x03\x04" or data[:2] == b"\x1f\x8b":
+        if _depth >= MAX_DEPTH:
+            raise ReportParseError("Archives nested too deeply")
     if data[:4] == b"PK\x03\x04":
         docs = []
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                if info.file_size > limit:
+            members = [i for i in zf.infolist() if not i.is_dir()]
+            if len(members) > MAX_MEMBERS:
+                raise ReportParseError(f"Zip has more than {MAX_MEMBERS} files")
+            for info in members:
+                if info.file_size > min(limit, budget.left):
                     raise ReportParseError(f"Zip member {info.filename} too large")
                 with zf.open(info) as fh:
-                    inner = _read_limited(fh, limit)
-                docs.extend(payload_to_xml_documents(inner, info.filename))
+                    inner = budget.take(_read_limited(fh, min(limit, budget.left)))
+                docs.extend(payload_to_xml_documents(inner, info.filename, budget, _depth + 1))
         return docs
     if data[:2] == b"\x1f\x8b":
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
-            return payload_to_xml_documents(_read_limited(gz, limit), filename)
+            inner = budget.take(_read_limited(gz, min(limit, budget.left)))
+        return payload_to_xml_documents(inner, filename, budget, _depth + 1)
     stripped = data.lstrip(b"\xef\xbb\xbf \t\r\n")
     if stripped.startswith(b"<") or stripped.startswith(b"{"):
         return [stripped]
@@ -152,6 +178,10 @@ def parse_report_xml(xml: bytes) -> ParsedReport:
         raise ReportParseError("Missing report_metadata or policy_published")
 
     policy_domain = (_text(pol, "domain") or "").lower().rstrip(".")
+    from .dmarc_record import is_valid_domain
+
+    if policy_domain and not is_valid_domain(policy_domain):
+        raise ReportParseError("The report's policy domain is not a valid domain name")
     if not policy_domain:
         raise ReportParseError("Missing policy_published/domain")
 
@@ -224,6 +254,7 @@ def reports_from_email(msg: EmailMessage) -> Extracted:
     """Extract DMARC and TLS-RPT reports from every report-looking part of the email."""
     out = Extracted()
     errors = out.errors
+    budget = _Budget(config.MAX_REPORT_BYTES)  # one size allowance for the whole email
     for part in msg.walk():
         if part.is_multipart():
             continue
@@ -238,7 +269,7 @@ def reports_from_email(msg: EmailMessage) -> Extracted:
         if not payload:
             continue
         try:
-            docs = payload_to_xml_documents(payload, filename)
+            docs = payload_to_xml_documents(payload, filename, budget)
         except (ReportParseError, zipfile.BadZipFile, OSError, EOFError) as exc:
             errors.append(f"{filename or ctype}: {exc}")
             continue

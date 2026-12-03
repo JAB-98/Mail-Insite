@@ -88,7 +88,9 @@ def _signer(s):
 
 
 def _safe_next(url: str) -> str:
-    return url if url.startswith("/") and not url.startswith("//") else "/"
+    from .auth import safe_local_path
+
+    return safe_local_path(url)
 
 
 def role_for_groups(s: app_settings.Settings, groups: list[str]) -> str | None:

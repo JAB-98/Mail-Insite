@@ -32,10 +32,40 @@ def _txt(lookup, name: str) -> list[str] | None:
     return lookup(name, "TXT")
 
 
+class BlockedAddress(httpx.HTTPError):
+    """The host resolves to a private, loopback or other non-public address."""
+
+
+def _public_host(host: str) -> bool:
+    """Every address the host resolves to is a public one. The URLs checked here come from
+    DNS records anyone can publish, so they must not reach this server's own network."""
+    import ipaddress
+    import socket
+
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError):
+        return True  # let the request fail with its own error
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            return False
+    return True
+
+
 def _http_get(url: str, limit: int = 512 * 1024) -> tuple[int, bytes, str]:
+    if HTTP_TRANSPORT is None:
+        host = httpx.URL(url).host
+        if not host or not _public_host(host):
+            raise BlockedAddress(f"{host} is not a public address")
     with httpx.Client(timeout=10, follow_redirects=False, transport=HTTP_TRANSPORT) as c:
-        r = c.get(url, headers={"User-Agent": "MailInsite-checker"})
-        return r.status_code, r.content[:limit], r.headers.get("content-type", "")
+        with c.stream("GET", url, headers={"User-Agent": "MailInsite-checker"}) as r:
+            body = b""
+            for chunk in r.iter_bytes():
+                body += chunk
+                if len(body) >= limit:
+                    break
+            return r.status_code, body[:limit], r.headers.get("content-type", "")
 
 
 # ================================================================== SPF

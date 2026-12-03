@@ -47,7 +47,15 @@ def _throttled(request: Request) -> bool:
 def _record_failure(request: Request) -> None:
     import time
 
-    _failures.setdefault(request.client.host if request.client else "?", []).append(time.monotonic())
+    now = time.monotonic()
+    if len(_failures) > 10000:  # many addresses: drop the ones with nothing recent so memory stays bounded
+        for ip in [ip for ip, ts in _failures.items() if not ts or now - ts[-1] >= _FAIL_WINDOW]:
+            del _failures[ip]
+    _failures.setdefault(request.client.host if request.client else "?", []).append(now)
+
+
+# Checked against when the user name doesn't exist, so a wrong name takes as long as a wrong password.
+_DUMMY_HASH = auth.hash_password("not-a-real-password")
 
 
 def _settings(request: Request) -> app_settings.Settings:
@@ -100,7 +108,7 @@ def reauth(request: Request, password: str = Form(""), next: str = Form("/settin
 
 
 def _safe_path(p: str) -> str:
-    return p if p.startswith("/") and not p.startswith("//") and "\\" not in p else "/"
+    return auth.safe_local_path(p)
 
 
 def migrate_legacy_admin(db: Session) -> None:
@@ -137,10 +145,11 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     if _throttled(request):
         return render(request, "login.html", next=next, error="Too many failed attempts. Try again in 15 minutes.", status_code=429)
     user = db.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
-    if user and user.active and user.password_hash and auth.verify_password(password, user.password_hash):
+    ok = auth.verify_password(password, user.password_hash if user and user.password_hash else _DUMMY_HASH)
+    if user and user.active and user.password_hash and ok:
         user.last_login_at = utcnow()
         db.commit()
-        target = next if next.startswith("/") and not next.startswith("//") else "/"
+        target = auth.safe_local_path(next)
         return _login_response(target, s, user, request)
     _record_failure(request)
     return render(request, "login.html", next=next, error="Wrong username or password.", status_code=401)
@@ -174,6 +183,7 @@ def _clean_mail_settings(form: dict) -> tuple[dict, list[str]]:
         errors.append("The DMARC and TLS-RPT mailboxes must have different names.")
     out["dmarc_enabled"] = form.get("dmarc_enabled") == "on"
     out["tlsrpt_enabled"] = form.get("tlsrpt_enabled") == "on"
+    out["reports_add_domains"] = form.get("reports_add_domains") == "on"
     out["public_ipv4"] = form.get("public_ipv4", "").strip()
     out["public_ipv6"] = form.get("public_ipv6", "").strip()
     if out["public_ipv4"] and not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", out["public_ipv4"]):
