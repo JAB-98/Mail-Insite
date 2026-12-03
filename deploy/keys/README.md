@@ -36,6 +36,20 @@ printf 'releases@mail-insite namespaces="mail-insite-release" %s\n' \
 git add deploy/keys/allowed_signers && git commit -m "Add release signing key" && git push
 ```
 
+### On Windows (PowerShell)
+
+Needs the built-in OpenSSH client (`ssh-keygen`), Git for Windows and, to publish, the GitHub CLI (`gh auth login`).
+
+```powershell
+ssh-keygen -t ed25519 -C releases@mail-insite -f $HOME\.ssh\mail-insite-release
+$pub = (Get-Content $HOME\.ssh\mail-insite-release.pub -Raw).Split(' ')[0..1] -join ' '
+[IO.File]::WriteAllText("$PWD\deploy\keys\allowed_signers", "releases@mail-insite namespaces=`"mail-insite-release`" $pub`n")
+git add deploy/keys/allowed_signers; git commit -m "Add release signing key"; git push
+```
+
+Then sign with `.\scripts\sign-release.ps1 v1.4.0 -Publish` (if scripts are blocked, run
+`Set-ExecutionPolicy -Scope Process Bypass` first).
+
 ## Publishing a release
 
 Bump `VERSION`, commit and push, then:
