@@ -18,7 +18,8 @@
         <td class="r">{{ c.domains|length }}</td>
         {% if s.dmarc_enabled %}<td class="r">{{ t.messages|num }}</td><td>{{ passbar(t) }}</td>{% endif %}
         {% if s.tlsrpt_enabled %}<td class="r {{ tt.success_pct|pct_class }}">{{ tt.success_pct|pct }}</td>{% endif %}
-        <td style="white-space:nowrap"><a href="/customers/{{ c.id }}/dns">DNS setup</a></td>
+        <td class="row-actions"><a href="/customers/{{ c.id }}/dns">DNS setup</a>
+          {% if me and me.all_customers and me.has_role('editor') %}<form method="post" action="/customers/{{ c.id }}/delete" data-confirm="Delete {{ c.name }}? Its {{ c.domains|length }} domain(s) and their reports are kept, without a customer. To delete the domains too, use Delete on the customer's page." onsubmit="return confirm(this.dataset.confirm)"><button class="link danger" aria-label="Delete {{ c.name }}">Delete</button></form>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -38,20 +39,26 @@
     </form>
     {% endif %}
     {% if me and me.all_customers %}
-    <div class="card">
-      <h2>Domains without a customer</h2>
+    <div class="card" id="unassigned">
+      <h2>Domains without a customer <span class="muted" style="font-weight:400">({{ unassigned|length }})</span></h2>
       {% if unassigned %}
-      <table><tbody>
+      <p class="muted" style="margin-top:0">Pick a customer to move a domain to it.{% if me.has_role('admin') %} Tick domains to delete them with all their data.{% endif %}</p>
+      <table class="unassigned"><tbody>
       {% for d in unassigned %}
-      <tr><td><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
-        <td>{% if me and me.has_role('editor') %}<form class="inline" method="post" action="/domains/{{ d.name }}/customer">
-          <select name="customer_id" onchange="this.form.submit()" aria-label="Customer for {{ d.name }}">
-            <option value="">Unassigned</option>
+      <tr>{% if me.has_role('admin') %}<td class="pick"><input type="checkbox" name="names" value="{{ d.name }}" form="del-unassigned" aria-label="Select {{ d.name }}"></td>{% endif %}
+        <td class="dname"><a href="/domains/{{ d.name }}">{{ d.name }}</a></td>
+        <td class="assign">{% if me.has_role('editor') %}<form method="post" action="/domains/{{ d.name }}/customer">
+          <select name="customer_id" onchange="if (this.value) this.form.submit()" aria-label="Customer for {{ d.name }}">
+            <option value="" selected>Customer…</option>
             {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
           </select><noscript><button>Save</button></noscript>
         </form>{% endif %}</td></tr>
       {% endfor %}
       </tbody></table>
+      {% if not customers %}<p class="muted">Add a customer first to move domains to it.</p>{% endif %}
+      {% if me.has_role('admin') %}<form id="del-unassigned" method="post" action="/domains/delete-selected" class="actions" style="justify-content:flex-start;margin-top:10px"
+          data-confirm="Delete the ticked domains with all their reports, TLS results, DNS history and alerts? This cannot be undone." onsubmit="if (!document.querySelector('input[form=del-unassigned]:checked')) { alert('Tick the domains to delete first.'); return false; } return confirm(this.dataset.confirm)">
+        <button class="danger-btn">Delete ticked domains</button></form>{% endif %}
       {% else %}<p class="muted" style="margin:0">Every domain belongs to a customer.</p>{% endif %}
     </div>
     {% endif %}

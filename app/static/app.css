@@ -597,3 +597,16 @@ form.gen fieldset { margin: 0 0 14px; }
 @media (min-width: 1800px) { .hy-trends .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .hy-trends .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .hy-trends .metric-grid { grid-template-columns: 1fr; } }
+/* customers: delete actions and the domains-without-a-customer list */
+.row-actions { white-space: nowrap; }
+.row-actions form { display: inline; margin-left: 12px; }
+button.link.danger { color: var(--bad-ink); background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; font: inherit; cursor: pointer; }
+button.link.danger:hover { text-decoration: underline; }
+.danger-btn { color: var(--bad-ink); border-color: color-mix(in srgb, var(--fail) 40%, var(--line)); }
+table.unassigned { width: 100%; table-layout: fixed; }
+table.unassigned td { vertical-align: middle; padding: 6px 8px; }
+table.unassigned td.pick { width: 28px; padding-right: 0; }
+table.unassigned td.dname { overflow-wrap: break-word; }
+table.unassigned td.assign { width: 48%; }
+table.unassigned td.assign select { width: 100%; max-width: 100%; min-width: 0; margin: 0; }
+table.unassigned td.assign form { margin: 0; }

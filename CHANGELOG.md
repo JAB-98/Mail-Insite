@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2 (2026-12-04)
+
+* Delete customers from the Customers list (domains and their history are kept, without a customer). On a customer's page, admins can also tick *Also delete its domains and all their data* and type the customer's name to confirm.
+* Domains without a customer: the drop-down now fits the card and reads *Customer…*; picking a customer moves the domain straight away. Admins can tick domains and delete them with all their data.
+
 ## 1.5.1 (2026-12-03)
 
 Security fixes from a review of the whole project.

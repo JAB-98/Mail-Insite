@@ -67,10 +67,16 @@
       <textarea name="itglue_ignore" rows="3">{{ customer.itglue_ignore or '' }}</textarea></label>{% endif %}
     <button class="primary">Save</button>
   </form>
-  <div class="card">
+  <div class="card danger-zone">
     <h2>Delete customer</h2>
-    <p class="muted" style="margin-top:0">Domains and their report history are kept and become unassigned.</p>
-    <form method="post" action="/customers/{{ customer.id }}/delete" data-confirm="Delete {{ customer.name }}? Domains and reports are kept." onsubmit="return confirm(this.dataset.confirm)"><button style="color:var(--bad-ink)">Delete {{ customer.name }}</button></form>
+    <form method="post" action="/customers/{{ customer.id }}/delete" class="stack" data-confirm="Delete {{ customer.name }}?" onsubmit="return confirm(this.dataset.confirm)">
+      <p class="muted" style="margin-top:0">{% if customer.domains %}By default its {{ customer.domains|length }} domain{{ 's' if customer.domains|length != 1 }} and their report history are kept, without a customer.{% else %}This customer has no domains.{% endif %}</p>
+      {% if me and me.has_role('admin') and customer.domains %}
+      <label class="check"><input type="checkbox" name="with_domains" onchange="this.form.querySelector('.confirm-name').hidden = !this.checked"> <span>Also delete its domains and all their data<small>Reports, TLS results, DNS history and alerts of {{ customer.domains|map(attribute='name')|sort|join(', ') }}. This cannot be undone.</small></span></label>
+      <label class="confirm-name" hidden>Type <strong>{{ customer.name }}</strong> to confirm<input type="text" name="confirm" autocomplete="off"></label>
+      {% endif %}
+      <div><button class="danger-btn">Delete {{ customer.name }}</button></div>
+    </form>
   </div>
 </div>
 {% endif %}

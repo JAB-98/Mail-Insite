@@ -45,3 +45,53 @@ def test_delete_domain_and_data(client, db):
     assert db.scalar(select(func.count()).select_from(TlsReport)) == 1
     assert [m.subject for m in db.scalars(select(IncomingMessage))] == ["tls"]
     assert "Deleted gone.example" in client.get("/?msg=Deleted%20gone.example").text
+
+
+def test_delete_customer_keep_or_delete_domains(client, db):
+    from app.models import Customer
+
+    configure(db)
+    seed(db)
+    c1, c2 = Customer(name="Keep Co"), Customer(name="Gone Co")
+    db.add_all([c1, c2])
+    db.flush()
+    db.scalar(select(Domain).where(Domain.name == "keep.example")).customer_id = c1.id
+    db.scalar(select(Domain).where(Domain.name == "gone.example")).customer_id = c2.id
+    db.commit()
+    c1, c2 = type("C", (), {"id": c1.id}), type("C", (), {"id": c2.id})
+    page = client.get("/customers").text
+    assert "Delete" in page and f'action="/customers/{c1.id}/delete"' in page
+    # keep domains (default)
+    r = client.post(f"/customers/{c1.id}/delete", follow_redirects=False)
+    assert r.status_code == 303 and "kept" in r.headers["location"]
+    db.expire_all()
+    assert db.get(Customer, c1.id) is None and db.scalar(select(Domain).where(Domain.name == "keep.example")).customer_id is None
+    # delete with domains: needs the name typed
+    assert "Also delete its domains" in client.get(f"/customers/{c2.id}").text
+    r = client.post(f"/customers/{c2.id}/delete", data={"with_domains": "on", "confirm": "nope"}, follow_redirects=False)
+    assert "type%20the%20customer" in r.headers["location"]
+    r = client.post(f"/customers/{c2.id}/delete", data={"with_domains": "on", "confirm": "gone co"}, follow_redirects=False)
+    assert "Deleted%20Gone%20Co%20with%201%20domain" in r.headers["location"]
+    db.expire_all()
+    assert db.get(Customer, c2.id) is None and db.scalar(select(Domain).where(Domain.name == "gone.example")) is None
+    assert db.scalar(select(func.count(Report.id))) == 0
+
+
+def test_unassigned_list_assign_and_bulk_delete(client, db):
+    from app.models import Customer
+
+    configure(db)
+    seed(db)
+    db.add(Customer(name="Acme"))
+    db.commit()
+    page = client.get("/customers").text
+    section = page.split('id="unassigned"')[1]
+    assert "Customer…" in section and ">Acme</option>" in section and "Delete ticked domains" in section
+    cid = db.scalar(select(Customer.id))
+    client.post("/domains/keep.example/customer", data={"customer_id": str(cid)})
+    db.expire_all()
+    assert db.scalar(select(Domain).where(Domain.name == "keep.example")).customer_id == cid
+    r = client.post("/domains/delete-selected", data={"names": ["gone.example", "missing.example"]}, follow_redirects=False)
+    assert "Deleted%201%20domain" in r.headers["location"]
+    db.expire_all()
+    assert db.scalar(select(func.count(Domain.id))) == 1

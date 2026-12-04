@@ -224,15 +224,51 @@ def remove_customer_domain(
 @router.post("/customers/{cid}/delete")
 def delete_customer(
     request: Request,
-    cid: int, db: Session = Depends(get_db)):
+    cid: int, with_domains: str = Form(""), confirm: str = Form(""), next: str = Form("/customers"),
+    db: Session = Depends(get_db)):
+    """Delete a customer. Its domains become unassigned with their history kept, or, for an
+    admin who ticks the box and types the customer's name, are deleted with all their data."""
     cust = db.get(Customer, cid)
-    if cust:
-        access.check_customer_allowed(request, cust)
-        for d in cust.domains:
-            d.customer_id = None
-        db.delete(cust)
+    if cust is None:
+        return RedirectResponse("/customers", status_code=303)
+    access.check_customer_allowed(request, cust)
+    name = cust.name
+    if with_domains == "on":
+        me = access.current_user(request)
+        if me is None or not me.has_role("admin"):
+            raise HTTPException(403)
+        if confirm.strip().lower() != name.strip().lower():
+            return RedirectResponse(f"/customers/{cid}?msg=" + quote("Not deleted: type the customer's name to confirm."), status_code=303)
+        n = reports = 0
+        for d in list(cust.domains):
+            reports += delete_domain_data(db, d)["reports"]
+            n += 1
+        db.delete(db.get(Customer, cid))
         db.commit()
-    return RedirectResponse("/customers?msg=Customer deleted. Its domains and report history are kept.", status_code=303)
+        return RedirectResponse("/customers?msg=" + quote(f"Deleted {name} with {n} domain{'s' if n != 1 else ''} and {reports} DMARC reports."), status_code=303)
+    for d in cust.domains:
+        d.customer_id = None
+    db.delete(cust)
+    db.commit()
+    return RedirectResponse(_safe_next(next, "/customers") + ("&" if "?" in next else "?") + "msg="
+                            + quote(f"Deleted {name}. Its domains and report history are kept (now without a customer)."), status_code=303)
+
+
+@router.post("/domains/delete-selected")
+def delete_selected_domains(request: Request, names: list[str] = Form(default=[]), db: Session = Depends(get_db)):
+    """Delete several domains and all their data at once (admins; from the list of domains without a customer)."""
+    me = access.current_user(request)
+    if me is None or not me.has_role("admin") or access.customer_scope(request) is not None:
+        raise HTTPException(403)
+    done, reports = [], 0
+    for n in dict.fromkeys(x.strip().lower() for x in names if x.strip()):
+        dom = db.scalar(select(Domain).where(Domain.name == n))
+        if dom is not None:
+            reports += delete_domain_data(db, dom)["reports"]
+            done.append(n)
+    msg = (f"Deleted {len(done)} domain{'s' if len(done) != 1 else ''} with {reports} DMARC reports: {', '.join(done[:10])}"
+           + (" and more" if len(done) > 10 else "")) if done else "Nothing deleted: tick the domains first."
+    return RedirectResponse("/customers?msg=" + quote(msg) + "#unassigned", status_code=303)
 
 
 @router.get("/customers/{cid}/dns", response_class=HTMLResponse)
