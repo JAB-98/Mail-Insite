@@ -33,6 +33,13 @@ def offline_dns(monkeypatch):
     from app import updates
 
     monkeypatch.setattr(updates, "HTTP_TRANSPORT", httpx.MockTransport(lambda req: httpx.Response(503)))
+    # ...and no background threads from the app's startup: they would share the single in-memory
+    # SQLite connection with the test's requests and make tests flaky
+    from app import jobs, routes_admin, tunnel
+
+    monkeypatch.setattr(jobs, "start", lambda *a, **k: None)
+    monkeypatch.setattr(tunnel, "start_supervisor", lambda *a, **k: None)
+    monkeypatch.setattr(routes_admin, "start_cert_maintenance", lambda *a, **k: None)
 
 
 @pytest.fixture()
