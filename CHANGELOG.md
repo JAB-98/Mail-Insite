@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* Other report domains: list extra domains you own under Settings, Mailboxes and features (*Other report domains*), then pick one per customer under *Send reports to* on the customer page. That customer's DNS setup, zone file, Cloudflare publishing and DNS alerts then use addresses and delegated reporting on that domain instead of the main mail domain. The SMTP server accepts the report mailboxes on every listed domain. Mail server DNS lists the MX, wildcard delegation, SPF and DMARC records each extra domain needs (its MX points at the same mail server, so no extra certificate is needed).
+
 ## 1.5.2 (2026-12-04)
 
 * Delete customers from the Customers list (domains and their history are kept, without a customer). On a customer's page, admins can also tick *Also delete its domains and all their data* and type the customer's name to confirm.

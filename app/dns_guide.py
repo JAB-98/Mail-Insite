@@ -97,8 +97,23 @@ def server_records(s: Settings, lookup=dr.dns_lookup, check: bool = True) -> lis
     if s.tlsrpt_enabled:
         recs.append(DnsRecord(f"_smtp._tls.{m}", "TXT", f"v=TLSRPTv1; rua=mailto:{s.tlsrpt_address};",
                               "Lets senders report TLS problems delivering reports to this server.", m, required=False))
+    for other in s.other_report_domains:
+        recs.extend(report_domain_records(s, other))
     if check:
         _check_all(recs, lookup)
+    return recs
+
+
+def report_domain_records(s: Settings, d: str) -> list[DnsRecord]:
+    """Records for an extra report domain (Settings), in its own zone. Its mail goes to the same
+    server as the main mail domain, so it needs no A record or certificate of its own."""
+    host = s.mx_host
+    recs = [DnsRecord(d, "MX", f"10 {host}.", f"Delivers report mail for {d} to this server.", d)]
+    if s.dmarc_enabled:
+        recs.append(DnsRecord(f"*._report._dmarc.{d}", "TXT", "v=DMARC1;",
+                              f"Delegated reporting: authorises reports for customer domains to be sent to {d}.", d))
+    recs.append(DnsRecord(d, "TXT", "v=spf1 -all", f"{d} only receives mail; tells receivers nothing may send as it.", d, required=False))
+    recs.append(DnsRecord(f"_dmarc.{d}", "TXT", "v=DMARC1; p=reject;", f"Blocks spoofing of {d}.", d, required=False))
     return recs
 
 
@@ -175,10 +190,12 @@ def customer_guide(s: Settings, domains: list, lookup=dr.dns_lookup) -> tuple[bo
     """domains: names, or Domain objects (then each one's DMARC/TLS-RPT switches apply)."""
     from .settings import for_domain
 
-    wildcard = wildcard_present(s, lookup)
     pairs = [(d, s) if isinstance(d, str) else (d.name, for_domain(s, d)) for d in domains]
+    # A customer can send reports to another report domain, which has its own wildcard record.
+    wild = {m: wildcard_present(ds, lookup) for m, ds in {ds.mail_domain: ds for _, ds in pairs}.items()}
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda p: customer_records(p[1], p[0], lookup, wildcard), pairs))
+        results = list(pool.map(lambda p: customer_records(p[1], p[0], lookup, wild[p[1].mail_domain]), pairs))
+    wildcard = all(wild.values()) if wild else wildcard_present(s, lookup)
     return wildcard, dict(zip([n for n, _ in pairs], results))
 
 

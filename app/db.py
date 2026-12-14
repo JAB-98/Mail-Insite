@@ -59,6 +59,7 @@ _NEW_COLUMNS = [
     ("customers", "alerts_off", "VARCHAR(100)"),
     ("domains", "alert_overrides", "VARCHAR(100)"),
     ("customers", "itglue_ignore", "TEXT"),
+    ("customers", "report_domain", "VARCHAR(253)"),
 ]
 
 
