@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Known DKIM selectors are learned from mail: every DMARC report adds the selectors it shows for the domain and its subdomains (d= is the domain or a subdomain), with message counts, DKIM pass rate and first and last seen. Reports already stored are learned once on upgrade. Each domain page has a new *DKIM selectors* card with the key state from the last DNS check and a Check link.
+* The daily DNS check looks up the key of every selector used in the last 90 days (subdomains included) and alerts when one is missing. Selectors learned on any domain are also tried on the others, so a key published under a common name (such as `selector1` for Microsoft 365) is found and counts towards *DKIM signing* in mail hygiene, and later changes to it show in the DNS history. The DKIM checker tries learned selectors before the common list.
+
 ## 1.5.2 (2026-12-04)
 
 * Delete customers from the Customers list (domains and their history are kept, without a customer). On a customer's page, admins can also tick *Also delete its domains and all their data* and type the customer's name to confirm.

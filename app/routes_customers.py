@@ -334,7 +334,19 @@ def delete_domain_data(db: Session, dom: Domain) -> dict:
     Received emails are deleted too unless they also carried data for another domain."""
     from sqlalchemy import delete, exists
 
-    from .models import Alert, DnsChange, DnsSnapshot, IncomingMessage, Record, Report, TlsFailure, TlsPolicy, TlsReport
+    from .models import (
+        Alert,
+        DkimSelector,
+        DnsChange,
+        DnsSnapshot,
+        HygieneDay,
+        IncomingMessage,
+        Record,
+        Report,
+        TlsFailure,
+        TlsPolicy,
+        TlsReport,
+    )
 
     rep_ids = list(db.scalars(select(Report.id).where(Report.domain_id == dom.id)))
     msg_ids = set(db.scalars(select(Report.incoming_message_id).where(Report.domain_id == dom.id, Report.incoming_message_id.is_not(None))))
@@ -358,6 +370,8 @@ def delete_domain_data(db: Session, dom: Domain) -> dict:
                 not db.scalar(select(exists().where(TlsReport.incoming_message_id == mid))):
             db.execute(delete(IncomingMessage).where(IncomingMessage.id == mid))
     db.execute(delete(DnsSnapshot).where(DnsSnapshot.domain_id == dom.id))
+    db.execute(delete(DkimSelector).where(DkimSelector.domain_id == dom.id))
+    db.execute(delete(HygieneDay).where(HygieneDay.domain_id == dom.id))
     db.execute(delete(DnsChange).where(DnsChange.domain_id == dom.id))
     db.execute(delete(Alert).where(Alert.domain_id == dom.id))
     db.delete(dom)

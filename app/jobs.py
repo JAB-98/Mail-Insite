@@ -61,6 +61,15 @@ def run_hygiene(db, s, now=None) -> None:
     app_settings.save(db, jobs_last_hygiene=now.isoformat(timespec="seconds"))
 
 
+def learn_dkim_selectors(db) -> None:
+    """Learn DKIM selectors once from the reports stored before selectors were learned on arrival."""
+    from . import dkim_learn
+
+    n_dom, n_sel = dkim_learn.backfill(db)
+    app_settings.save(db, dkim_selectors_learned=True)
+    log.info("DKIM selectors: learned %s from the reports of %s domains", n_sel, n_dom)
+
+
 def enrich_senders(db, now=None, limit: int = 300) -> int:
     """Look up the busiest sending IPs of the last 30 days that we know nothing about yet."""
     now = now or datetime.now(timezone.utc)
@@ -115,6 +124,14 @@ def tick(now: datetime | None = None, force: str | None = None) -> None:
         s = app_settings.load(db, use_cache=False)
         if not s.setup_complete:
             return
+        if not s.dkim_selectors_learned:
+            try:
+                learn_dkim_selectors(db)
+                s = app_settings.load(db, use_cache=False)
+            except Exception as exc:
+                db.rollback()
+                log.exception("Learning DKIM selectors failed")
+                alerts.record_job_error("DKIM selectors", f"{exc.__class__.__name__}: {exc}")
         if force == "dns" or (force is None and _due(s.jobs_last_dns, timedelta(hours=max(1, s.dns_check_hours or 24)), now)):
             try:
                 run_dns(db, s, now)

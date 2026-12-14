@@ -31,6 +31,32 @@
   <h2>Sending sources</h2>
   {{ sources_table(sources, infos) }}
 </div>
+<div class="card" id="dkim">
+  <h2>DKIM selectors</h2>
+  <p class="muted" style="margin-top:0">Learned from the DKIM signatures in this domain's reports (all time, including its subdomains), plus keys found in DNS under selectors learned on other domains. The daily DNS check looks up each key and alerts when a selector used in the last 90 days has none.</p>
+  {% if dkim_selectors %}
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Selector</th><th>Key record</th><th class="r">Messages</th><th class="r">DKIM pass</th><th>First seen</th><th>Last seen</th><th>Key</th></tr></thead>
+    <tbody>
+    {% for k in dkim_selectors %}
+    <tr>
+      <td class="mono">{{ k.selector }}</td>
+      <td class="mono">{{ k.key_name }}</td>
+      {% if k.source == 'dns' %}<td class="r muted" colspan="4">Found in DNS, not seen in reports yet</td>
+      {% else %}
+      <td class="r">{{ k.messages|num }}</td>
+      <td class="r {{ k.pass_pct|pct_class }}">{{ k.pass_pct|pct }}</td>
+      <td style="white-space:nowrap">{{ k.first_seen|local('%Y-%m-%d') if k.first_seen else '–' }}</td>
+      <td style="white-space:nowrap">{{ k.last_seen|local('%Y-%m-%d') if k.last_seen else '–' }}</td>
+      {% endif %}
+      <td style="white-space:nowrap">{% if k.key_status == 'ok' %}<span class="pill good">Published</span>{% elif k.key_status == 'revoked' %}<span class="pill warn">Revoked</span>{% elif k.key_status == 'missing' %}<span class="pill bad">Missing</span>{% else %}<span class="muted">Not checked</span>{% endif %}
+        · <a href="/tools/dkim/check?domain={{ k.signing_domain|urlencode }}&amp;selectors={{ k.selector|urlencode }}">Check</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No DKIM selectors seen yet. They appear when reports show signed mail from {{ domain.name }}.</div>{% endif %}
+</div>
 {% endif %}
 {% if tls_on %}
 <h2 class="section" id="tls">SMTP TLS (TLS-RPT)</h2>

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
-from . import access, auth, config, senders, stats, tlsrpt_record
+from . import access, auth, config, dkim_learn, senders, stats, tlsrpt_record
 from . import db as dbmod
 from . import settings as app_settings
 from .charts import RATE_SERIES, rate_chart, rate_summary, volume_chart
@@ -322,6 +322,7 @@ def domain_detail(name: str, request: Request, db: Session = Depends(get_db)):
         tls_reporters=stats.tls_reporters(db, since, ids),
         tls_policy_types=stats.tls_policy_types(db, dom.id),
         customers=list(db.scalars(select(Customer).order_by(Customer.name))),
+        dkim_selectors=dkim_learn.for_domain(db, dom),
     )
 
 

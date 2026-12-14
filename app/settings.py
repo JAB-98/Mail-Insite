@@ -71,6 +71,7 @@ class Settings:
     jobs_last_hygiene: str = ""
     reports_add_domains: bool = True  # a report for an unknown domain adds it (off: only domains added here)
     hygiene_backfilled: bool = False
+    dkim_selectors_learned: bool = False  # selectors learned once from reports stored before 1.6
     relay_use_reasons: bool = True  # also trust receivers' forwarded / trusted_forwarder / mailing_list
     # Integrations
     itglue_api_key: str = ""
