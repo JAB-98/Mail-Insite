@@ -25,6 +25,8 @@
       <h2>Mailboxes and features</h2>
       {{ mail_fields(s) }}
       <p class="muted">Addresses now: {% if s.dmarc_enabled %}<code>{{ s.dmarc_address or s.dmarc_mailbox ~ '@*' }}</code>{% endif %} {% if s.tlsrpt_enabled %}<code>{{ s.tlsrpt_address or s.tlsrpt_mailbox ~ '@*' }}</code>{% endif %}</p>
+      <label>Other report domains <small>Optional, one per line. Domains you own that can receive reports too, for customers whose reports should not use {{ s.mail_domain or 'the mail domain' }} (pick one on the customer page). Each needs an MX record pointing at {{ s.mx_host or 'this server' }} and its own delegated reporting record: see <a href="/mail-dns">Mail server DNS</a>.</small>
+        <textarea name="report_domains" rows="3" placeholder="reports.client-brand.com&#10;dmarc.partner.example" spellcheck="false">{{ s.other_report_domains|join('\n') }}</textarea></label>
       <button class="primary">Save</button>
     </form>
     <form class="card stack" id="timezone" method="post" action="/settings/timezone">

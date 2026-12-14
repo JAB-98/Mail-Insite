@@ -54,6 +54,12 @@
     {% if customer.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove this customer's token</span></label>{% endif %}
     {% if s.dmarc_enabled %}<label class="check"><input type="checkbox" name="dmarc_on" {{ 'checked' if customer.dmarc_on }}> <span>Monitor DMARC for this customer's domains</span></label>{% else %}<input type="hidden" name="dmarc_on" value="{{ 'on' if customer.dmarc_on }}">{% endif %}
     {% if s.tlsrpt_enabled %}<label class="check"><input type="checkbox" name="tlsrpt_on" {{ 'checked' if customer.tlsrpt_on }}> <span>Monitor TLS-RPT for this customer's domains</span></label>{% else %}<input type="hidden" name="tlsrpt_on" value="{{ 'on' if customer.tlsrpt_on }}">{% endif %}
+    {% if s.other_report_domains %}<label>Send reports to <small>The domain in the report addresses this customer's DNS records point at. The DNS setup page and alerts follow this choice; reports already sent to the old address still arrive.</small>
+      <select name="report_domain">
+        <option value="">{{ s.mail_domain }} (main mail domain)</option>
+        {% for d in s.other_report_domains %}<option value="{{ d }}" {{ 'selected' if customer.report_domain == d }}>{{ d }}</option>{% endfor %}
+      </select></label>
+    {% elif customer.report_domain %}<input type="hidden" name="report_domain" value="{{ customer.report_domain }}">{% endif %}
     <fieldset class="alert-groups"><legend>Alerts for this customer's domains</legend>
       {% for g, label in DOMAIN_ALERT_GROUPS %}<label class="check"><input type="checkbox" name="alerts_{{ g }}" {{ 'checked' if customer.alerts_on(g) }}> <span>{{ label }} alerts</span></label>{% endfor %}
     </fieldset>

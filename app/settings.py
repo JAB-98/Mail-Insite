@@ -146,6 +146,7 @@ class Settings:
     logo_mime: str = ""  # logo bytes live in Setting "logo"
     # Mail
     mail_domain: str = ""
+    report_domains: str = ""  # other domains this server takes reports for (one per line); customers pick one
     smtp_hostname: str = ""  # MX host name, also the TLS certificate name
     public_ipv4: str = ""
     public_ipv6: str = ""
@@ -191,12 +192,29 @@ class Settings:
     def tlsrpt_address(self) -> str:
         return f"{self.tlsrpt_mailbox}@{self.mail_domain}" if self.mail_domain else ""
 
+    @property
+    def other_report_domains(self) -> list[str]:
+        """Extra report domains from Settings, not counting the main mail domain."""
+        seen = {self.mail_domain}
+        out = []
+        for d in (self.report_domains or "").split():
+            d = d.strip().strip(".").lower()
+            if d and d not in seen:
+                seen.add(d)
+                out.append(d)
+        return out
+
+    @property
+    def accepted_domains(self) -> list[str]:
+        """Every domain the SMTP server takes reports for: the mail domain first, then the others."""
+        return ([self.mail_domain] if self.mail_domain else []) + self.other_report_domains
+
     def mailbox_for(self, address: str) -> str | None:
         """Which mailbox ('dmarc' or 'tlsrpt') an RCPT TO address belongs to, or None to reject."""
         addr = address.strip().strip("<>").lower()
         local, _, domain = addr.partition("@")
         local = local.split("+", 1)[0]
-        if self.mail_domain and domain != self.mail_domain:
+        if self.mail_domain and domain not in self.accepted_domains:
             return None
         if self.dmarc_enabled and local == self.dmarc_mailbox:
             return "dmarc"
@@ -333,10 +351,20 @@ def as_public_dict(s: Settings) -> dict:
     return d
 
 
+def report_domain_for(s: Settings, customer) -> str:
+    """The domain a customer's reports are sent to: its own pick when that is still one of the
+    report domains in Settings, otherwise the main mail domain."""
+    pick = (getattr(customer, "report_domain", None) or "").lower() if customer is not None else ""
+    return pick if pick and s.mail_domain and pick in s.other_report_domains else s.mail_domain
+
+
 def for_domain(s: Settings, domain) -> Settings:
-    """Settings as seen by one domain: DMARC/TLS-RPT off when switched off for it or its customer."""
-    return replace(s, dmarc_enabled=domain.monitors("dmarc", s), tlsrpt_enabled=domain.monitors("tlsrpt", s))
+    """Settings as seen by one domain: DMARC/TLS-RPT off when switched off for it or its customer,
+    and mail_domain set to the customer's report domain (so addresses and delegation follow it)."""
+    return replace(s, dmarc_enabled=domain.monitors("dmarc", s), tlsrpt_enabled=domain.monitors("tlsrpt", s),
+                   mail_domain=report_domain_for(s, domain.customer), smtp_hostname=s.mx_host)
 
 
 def for_customer(s: Settings, customer) -> Settings:
-    return replace(s, dmarc_enabled=customer.monitors("dmarc", s), tlsrpt_enabled=customer.monitors("tlsrpt", s))
+    return replace(s, dmarc_enabled=customer.monitors("dmarc", s), tlsrpt_enabled=customer.monitors("tlsrpt", s),
+                   mail_domain=report_domain_for(s, customer), smtp_hostname=s.mx_host)

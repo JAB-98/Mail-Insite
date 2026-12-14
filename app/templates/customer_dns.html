@@ -35,11 +35,12 @@
 {% if dmarc_on and s.mail_domain %}
 <div class="card">
   <h2>How reporting gets here</h2>
+  {% if rs.mail_domain != s.mail_domain %}<p class="muted" style="margin-top:0">This customer's reports go to <strong>{{ rs.mail_domain }}</strong> instead of {{ s.mail_domain }} (customer details).</p>{% endif %}
   <ol style="margin:0;padding-left:18px">
     <li>The customer publishes a <code>_dmarc</code>{% if tls_on %} and a <code>_smtp._tls</code>{% endif %} record on each domain, pointing at
-      <code>{{ s.dmarc_address }}</code>{% if tls_on %} and <code>{{ s.tlsrpt_address }}</code>{% endif %}.</li>
-    <li>Because {{ s.mail_domain }} is a different domain, DMARC also needs <strong>delegated reporting</strong>: a record in <em>your</em> zone saying {{ s.mail_domain }} accepts reports for the customer's domain.
-      {% if wildcard %}<span class="pill good">✓ Your wildcard record <code>*._report._dmarc.{{ s.mail_domain }}</code> covers every domain</span>{% else %}Add the per-domain record below, or once add the wildcard <code>*._report._dmarc.{{ s.mail_domain }} TXT "v=DMARC1;"</code> (see <a href="/mail-dns">Mail server DNS</a>).{% endif %}</li>
+      <code>{{ rs.dmarc_address }}</code>{% if tls_on %} and <code>{{ rs.tlsrpt_address }}</code>{% endif %}.</li>
+    <li>Because {{ rs.mail_domain }} is a different domain, DMARC also needs <strong>delegated reporting</strong>: a record in <em>your</em> zone saying {{ rs.mail_domain }} accepts reports for the customer's domain.
+      {% if wildcard %}<span class="pill good">✓ Your wildcard record <code>*._report._dmarc.{{ rs.mail_domain }}</code> covers every domain</span>{% else %}Add the per-domain record below, or once add the wildcard <code>*._report._dmarc.{{ rs.mail_domain }} TXT "v=DMARC1;"</code> (see <a href="/mail-dns">Mail server DNS</a>).{% endif %}</li>
     {% if tls_on %}<li>TLS-RPT needs no delegation record.</li>{% endif %}
   </ol>
 </div>

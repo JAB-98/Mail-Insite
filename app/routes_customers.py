@@ -150,6 +150,7 @@ def edit_customer(
     alerts_dns: str = Form(""),
     alerts_tls: str = Form(""),
     itglue_ignore: str | None = Form(None),
+    report_domain: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     from . import itglue_check, relays
@@ -167,6 +168,12 @@ def edit_customer(
     if itglue_ignore is not None:
         cust.itglue_ignore = "\n".join(itglue_check.patterns(itglue_ignore))[:5000] or None
     cust.autotask_company_id = "".join(c for c in autotask_company_id if c.isdigit()) or None
+    s = app_settings.load(db)
+    if report_domain is not None:
+        rd = report_domain.strip().lower()
+        if rd and rd not in s.other_report_domains and rd != cust.report_domain:
+            return RedirectResponse(f"/customers/{cid}?msg=" + quote("Not saved: pick a report domain listed in Settings."), status_code=303)
+        cust.report_domain = rd or None
     if cloudflare_api_token.strip():
         cust.cloudflare_api_token = cloudflare_api_token.strip()
     elif clear_cloudflare == "on":
@@ -282,6 +289,7 @@ def customer_dns(cid: int, request: Request, db: Session = Depends(get_db)):
     can_cf = bool(cust.cloudflare_api_token or s.cloudflare_api_token or s.cloudflare_zone_token) and me is not None and me.has_role("editor")
     on_cf = integrations.cloudflare_status(domains) if can_cf and guide else {}
     return render(request, "customer_dns.html", customer=cust, guide=guide, wildcard=wildcard, on_cf=on_cf,
+                  rs=app_settings.for_customer(s, cust),
                   dmarc_on=cust.monitors("dmarc", s), tls_on=cust.monitors("tlsrpt", s),
                   summarise=dns_guide.summarise, flash=request.query_params.get("msg"),
                   print_mode=request.query_params.get("print") == "1")

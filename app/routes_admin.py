@@ -181,6 +181,16 @@ def _clean_mail_settings(form: dict) -> tuple[dict, list[str]]:
         out[key] = v
     if out.get("dmarc_mailbox") and out["dmarc_mailbox"] == out.get("tlsrpt_mailbox"):
         errors.append("The DMARC and TLS-RPT mailboxes must have different names.")
+    if "report_domains" in form:  # Settings only; the setup wizard leaves them alone
+        others = []
+        for d in re.split(r"[\s,;]+", form.get("report_domains") or ""):
+            d = normalise_domain(d)
+            if not d or d == md or d in others:
+                continue
+            if not is_valid_domain(d):
+                errors.append(f"'{d}' is not a valid report domain.")
+            others.append(d)
+        out["report_domains"] = "\n".join(others[:50])
     out["dmarc_enabled"] = form.get("dmarc_enabled") == "on"
     out["tlsrpt_enabled"] = form.get("tlsrpt_enabled") == "on"
     out["reports_add_domains"] = form.get("reports_add_domains") == "on"

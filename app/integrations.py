@@ -254,17 +254,19 @@ def _customer_records(request: Request, cust: Customer, domain: str | None):
         if domain not in names:
             raise HTTPException(404, "Unknown domain")
         names = [domain]
-    wildcard = dns_guide.wildcard_present(s, LOOKUP)
-    from .settings import for_domain
+    from .settings import for_customer, for_domain
 
+    cs = for_customer(s, cust)  # its report domain: the mail domain or one it was given
+    wildcard = dns_guide.wildcard_present(cs, LOOKUP)
     by_name = {d.name: d for d in cust.domains}
     recs = [r for d in names for r in dns_guide.customer_records(for_domain(s, by_name[d]), d, LOOKUP, wildcard)]
     # The per-domain authorisation record isn't needed while the wildcard exists.
-    recs = [r for r in recs if not (wildcard and r.zone == s.mail_domain)]
+    recs = [r for r in recs if not (wildcard and r.zone == cs.mail_domain)]
     customer_token = cust.cloudflare_api_token or s.cloudflare_api_token
+    own_zones = set(s.accepted_domains)
 
     def token_for(r):
-        return app_settings.zone_token(s) if r.zone == s.mail_domain else customer_token
+        return app_settings.zone_token(s) if r.zone in own_zones else customer_token
 
     return names, recs, token_for
 
@@ -312,7 +314,7 @@ def cf_mail_plan(request: Request):
     changes, errors = _plan(recs, token_for)
     s = request.state.settings
     return render(request, "cloudflare_plan.html", title=f"Publish mail server DNS for {s.mail_domain}",
-                  back="/mail-dns", back_label="Mail server DNS", domains=[s.mail_domain], changes=changes,
+                  back="/mail-dns", back_label="Mail server DNS", domains=s.accepted_domains, changes=changes,
                   errors=errors, action="/mail-dns/cloudflare", key=_key, results=None)
 
 
@@ -324,5 +326,5 @@ async def cf_mail_apply(request: Request):
     results = _apply(changes, token_for, set(form.getlist("pick")))
     s = request.state.settings
     return render(request, "cloudflare_plan.html", title=f"Publish mail server DNS for {s.mail_domain}",
-                  back="/mail-dns", back_label="Mail server DNS", domains=[s.mail_domain], changes=changes,
+                  back="/mail-dns", back_label="Mail server DNS", domains=s.accepted_domains, changes=changes,
                   errors=errors, action=None, key=_key, results=results)
