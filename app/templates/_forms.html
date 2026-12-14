@@ -70,9 +70,9 @@
   {% for r in records %}
   <tr>
     <td>{{ status_pill(r.status) }}{% if not r.required %}<div class="muted" style="font-size:11px">recommended</div>{% endif %}</td>
-    <td class="rec-value">{{ r.name }} <button type="button" class="copy" data-copy-text="{{ r.name }}">Copy</button></td>
+    <td class="rec-value"><span class="copy-src">{{ r.name }}</span> <button type="button" class="copy" data-copy-text="{{ r.name }}">Copy</button></td>
     <td class="mono">{{ r.rtype }}</td>
-    <td><div class="rec-value">{{ r.value }} {% if not r.value.startswith('<') %}<button type="button" class="copy" data-copy-text="{{ r.value }}">Copy</button>{% endif %}</div>
+    <td><div class="rec-value"><span class="copy-src">{{ r.value }}</span> {% if not r.value.startswith('<') %}<button type="button" class="copy" data-copy-text="{{ r.value }}">Copy</button>{% endif %}</div>
       <div class="muted" style="font-size:12px;margin-top:4px">{{ r.purpose }}</div>
       {% if r.note %}<div class="muted" style="font-size:12px">{{ r.note }}</div>{% endif %}
       {% if r.current and r.status != 'ok' %}<div class="rec-cur">Currently: {{ r.current|join(' | ') }}</div>{% endif %}</td>
