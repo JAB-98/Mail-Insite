@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* CIPP integration (Settings, Integrations): enter the CIPP API URL and a CIPP-API client (tenant ID, client ID, secret; the secret is stored encrypted) and press *Test CIPP connection*. Each customer gets a *Mail aliases* tab: link it to its Microsoft 365 tenant (suggested from its domains or name), then add one or more aliases to a shared mailbox, distribution list, mail-enabled security group or Microsoft 365 group. Aliases must be on the customer's own domains; an address already used by another mailbox or group in the tenant is refused before anything is sent. Linking a tenant needs access to every customer; editors limited to some customers can add aliases for their own customers once linked.
+
 ## 1.5.2 (2026-12-04)
 
 * Delete customers from the Customers list (domains and their history are kept, without a customer). On a customer's page, admins can also tick *Also delete its domains and all their data* and type the customer's name to confirm.

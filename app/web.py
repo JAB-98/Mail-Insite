@@ -564,6 +564,7 @@ from . import (  # noqa: E402
     integrations,
     routes_admin,
     routes_alerts,
+    routes_cipp,
     routes_customers,
     routes_tools,
     routes_users,
@@ -576,6 +577,7 @@ app.include_router(routes_customers.router)
 app.include_router(routes_users.router)
 app.include_router(saml.router)
 app.include_router(integrations.router)
+app.include_router(routes_cipp.router)
 app.include_router(routes_tools.router)
 app.include_router(routes_alerts.router)
 app.include_router(summary.router)

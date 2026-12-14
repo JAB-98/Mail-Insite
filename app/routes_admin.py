@@ -530,6 +530,21 @@ async def save_settings(section: str, request: Request, db: Session = Depends(ge
             values["cloudflare_zone_token"] = form["cloudflare_zone_token"].strip()
         if form.get("clear_cloudflare_zone") == "on":
             values["cloudflare_zone_token"] = ""
+        from .cipp import GUID, clean_url
+
+        url = (form.get("cipp_url") or "").strip()
+        values["cipp_url"] = clean_url(url)
+        if url and not values["cipp_url"]:
+            errors.append("CIPP API URL must look like https://cipp-xxxx.azurewebsites.net")
+        for k, label in (("cipp_tenant_id", "CIPP tenant ID"), ("cipp_client_id", "CIPP application (client) ID")):
+            v = (form.get(k) or "").strip()
+            if v and not GUID.match(v):
+                errors.append(f"{label} must be a GUID, like 00000000-0000-0000-0000-000000000000")
+            values[k] = v.lower()
+        if form.get("cipp_client_secret", "").strip():
+            values["cipp_client_secret"] = form["cipp_client_secret"].strip()
+        if form.get("clear_cipp") == "on":
+            values["cipp_client_secret"] = ""
     elif section == "alerts":
         values, errors = _clean_alerts(form)
         msg = "Alert settings saved."

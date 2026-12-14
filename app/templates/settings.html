@@ -165,9 +165,25 @@
       <label>Customer default token <small>{{ ('A token is saved (encrypted). Leave blank to keep it.' ~ saved('cloudflare_api_token')) if s.cloudflare_api_token else 'Used for customer zones (_dmarc and _smtp._tls records) when the customer has no token of their own. Give it Zone, Zone, Read and Zone, DNS, Edit on the customer zones you manage.' }}</small>
         <input type="password" name="cloudflare_api_token" autocomplete="off" placeholder="{{ '••••••••' if s.cloudflare_api_token else '' }}"></label>
       {% if s.cloudflare_api_token %}<label class="check"><input type="checkbox" name="clear_cloudflare"> <span>Remove the customer default token</span></label>{% endif %}
+      <h3 style="margin:8px 0 0" id="cipp">CIPP (Microsoft 365)</h3>
+      <p class="muted" style="margin:0;font-size:13px">Adds email aliases, such as postmaster@ or dmarc@, to customers' shared mailboxes and distribution groups through CIPP's delegated (GDAP) access. In CIPP, open Integrations, CIPP-API, and add an API client with a role that can edit users and groups. Copy its details here.</p>
+      <label style="margin-top:8px">CIPP API URL <small>The Function App address shown on the CIPP-API page, not the CIPP portal address.</small>
+        <input type="url" name="cipp_url" value="{{ s.cipp_url }}" placeholder="https://cipp-xxxxx.azurewebsites.net" autocomplete="off"></label>
+      <label>Tenant ID <small>Your own (partner) tenant, where the CIPP API app was created.</small>
+        <input type="text" name="cipp_tenant_id" value="{{ s.cipp_tenant_id }}" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></label>
+      <label>Application (client) ID
+        <input type="text" name="cipp_client_id" value="{{ s.cipp_client_id }}" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"></label>
+      <label>Client secret <small>{{ ('A secret is saved (encrypted). Leave blank to keep it.' ~ saved('cipp_client_secret')) if s.cipp_client_secret else 'Shown once when you create the API client in CIPP.' }}</small>
+        <input type="password" name="cipp_client_secret" autocomplete="off" placeholder="{{ '••••••••' if s.cipp_client_secret else '' }}"></label>
+      {% if s.cipp_client_secret %}<label class="check"><input type="checkbox" name="clear_cipp"> <span>Remove the saved secret</span></label>{% endif %}
       <button class="primary">Save</button>
       {% if s.itglue_api_key %}<p class="muted" style="margin:0"><a href="/integrations/itglue">Import customers from IT Glue</a> · <a href="/integrations/itglue/check">Check for new or missing domains</a></p>{% endif %}
     </form>
+    {% if s.cipp_url and s.cipp_tenant_id and s.cipp_client_id and s.cipp_client_secret %}
+    <form method="post" action="/integrations/cipp/test" class="card" style="margin-top:12px">
+      <p class="muted" style="margin-top:0">CIPP is set up. Open a customer's <strong>Mail aliases</strong> tab to link its Microsoft 365 tenant and add aliases.</p>
+      <button type="submit">Test CIPP connection</button>
+    </form>{% endif %}
   </div>
   <div>
     <form class="card stack" id="tunnel" method="post" action="/settings/tunnel">

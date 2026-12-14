@@ -81,6 +81,11 @@ class Settings:
     jobs_last_itglue: str = ""
     cloudflare_api_token: str = ""  # default token for customer zones
     cloudflare_zone_token: str = ""  # token for your own zone (the mail domain): delegated reporting, MX, A
+    # CIPP (Microsoft 365 via GDAP): API client made in CIPP, Integrations, CIPP-API (app/cipp.py)
+    cipp_url: str = ""  # https://<function app>.azurewebsites.net
+    cipp_tenant_id: str = ""  # Entra tenant where the CIPP API app lives
+    cipp_client_id: str = ""
+    cipp_client_secret: str = ""
     # Built-in Cloudflare Tunnel connector
     tunnel_enabled: bool = False
     tunnel_token: str = ""
@@ -226,7 +231,7 @@ def env_defaults() -> Settings:
 _FIELD_NAMES = {f.name for f in fields(Settings)}
 # Stored encrypted with the key outside the database (app/secretbox.py)
 SECRET_FIELDS = ("session_secret", "saml_sp_key", "itglue_api_key", "cloudflare_api_token", "cloudflare_zone_token",
-                 "tunnel_token",
+                 "tunnel_token", "cipp_client_secret",
                  "relay_password", "autotask_secret", "autotask_integration_code")
 # When each secret was last saved, for the rotation reminder in Settings
 SECRET_DATES_KEY = "secret_dates"
