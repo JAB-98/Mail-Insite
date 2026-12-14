@@ -123,6 +123,14 @@ def store_report(db: Session, parsed: ParsedReport, incoming_id: int | None = No
             db.flush()
     except IntegrityError:
         return False
+    from . import dkim_learn
+
+    try:
+        with db.begin_nested():
+            dkim_learn.learn_report(db, report)
+            db.flush()
+    except Exception:  # learning selectors must never lose a report
+        log.warning("Could not learn DKIM selectors from report %s", parsed.report_id, exc_info=True)
     return True
 
 

@@ -14,28 +14,30 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from . import dkim_learn, dns_guide, mail_records
 from . import dmarc_record as dr
-from . import dns_guide, mail_records
-from .models import DnsChange, DnsSnapshot, Domain, Record, Report
+from .models import DnsChange, DnsSnapshot, Domain
 from .settings import Settings, for_domain
 
 log = logging.getLogger("dmarc.dnswatch")
 KEEP_SNAPSHOTS = 60
 
 
-def _selectors(db: Session, domain: Domain) -> list[str]:
-    q = (select(Record.dkim_results).join(Report).where(Report.domain_id == domain.id)
-         .order_by(Report.date_begin.desc()).limit(500))
-    out = []
-    for results in db.scalars(q):
-        for r in results or []:
-            if isinstance(r, dict) and r.get("selector") and str(r.get("domain", "")).lower() == domain.name:
-                out.append(str(r["selector"]).lower())
-    return list(dict.fromkeys(out))[:10]
+def _selectors(db: Session, domain: Domain, now: datetime | None = None) -> tuple[list[str], list[str], list[str]]:
+    """DKIM key names: (in use per its reports, found earlier by probing, to probe)."""
+    return dkim_learn.active(db, domain, now), dkim_learn.watched(db, domain), dkim_learn.probe_list(db, domain)
 
 
-def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict, list[dict], str | None]:
-    """Look up a domain's records and work out its problems. Returns (records, problems, error)."""
+def collect(s: Settings, name: str, selectors: list[str], lookup, watched=(), probes=()) -> tuple[dict, list[dict], str | None]:
+    """Look up a domain's records and work out its problems. Returns (records, problems, error).
+
+    DKIM: selectors (in use per the reports) are always recorded and flagged when the key is missing;
+    watched selectors are always recorded; probes are recorded only when a key is found. Each is a
+    selector name (a key on the domain itself) or a full key name "sel._domainkey.sub.domain"."""
+    def keyname(sel: str) -> str:
+        return sel if "._domainkey." in sel else f"{sel}._domainkey.{name}"
+
+    selectors, watched, probes = ([keyname(x) for x in lst] for lst in (selectors, watched, probes))
     records: dict[str, list[str]] = {}
     errors: list[str] = []
 
@@ -59,8 +61,18 @@ def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict,
     get(f"_mta-sts.{name}", "TXT", "v=stsv1")
     get(f"default._bimi.{name}", "TXT", "v=bimi1")
     get(name, "DS")  # DNSSEC: a DS record at the parent zone
-    for sel in selectors:
-        get(f"{sel}._domainkey.{name}", "TXT")
+    for kn in dict.fromkeys([*selectors, *watched]):
+        get(kn, "TXT")
+    for kn in probes:
+        if kn in selectors or kn in watched:
+            continue
+        key = f"{kn} TXT"
+        try:
+            vals = [v for v in (lookup(kn, "TXT") or []) if "p=" in v.replace(" ", "")]
+        except dr.DnsError:
+            continue  # a probe that fails is not an error of the domain
+        if vals:
+            records[key] = sorted(vals)
     # SPF is stored under a clearer key
     if f"{name} TXT" in records:
         records[f"{name} SPF"] = records.pop(f"{name} TXT")
@@ -85,22 +97,27 @@ def collect(s: Settings, name: str, selectors: list[str], lookup) -> tuple[dict,
                 if f.level == "error":
                     problems.append({"key": "spf:" + f.message.split(".")[0][:60], "level": "warning",
                                      "text": f"SPF on {name}: {f.message}", "fix": ""})
-    for sel in selectors:
-        vals = records.get(f"{sel}._domainkey.{name} TXT")
+    for kn in selectors:
+        vals = records.get(f"{kn} TXT")
         if vals == []:
-            problems.append({"key": f"dkim:{sel}", "level": "warning",
-                             "text": f"DKIM selector {sel} is used in reports but has no key at {sel}._domainkey.{name}", "fix": ""})
+            sel, _, sd = kn.partition("._domainkey.")
+            problems.append({"key": f"dkim:{sel}" if sd == name else f"dkim:{sel}@{sd}", "level": "warning",
+                             "text": f"DKIM selector {sel} is used in reports but has no key at {kn}", "fix": ""})
     return records, problems, ("; ".join(dict.fromkeys(errors)) if errors else None)
 
 
 def check_domain(db: Session, s: Settings, domain: Domain, lookup, now: datetime | None = None,
                  collected=None) -> tuple[DnsSnapshot, list[DnsChange]]:
     now = now or datetime.now(timezone.utc)
-    records, problems, error = collected or collect(for_domain(s, domain), domain.name, _selectors(db, domain), lookup)
+    if collected is None:
+        used, watched, probes = _selectors(db, domain, now)
+        collected = collect(for_domain(s, domain), domain.name, used, lookup, watched=watched, probes=probes)
+    records, problems, error = collected
     prev = db.scalar(select(DnsSnapshot).where(DnsSnapshot.domain_id == domain.id)
                      .order_by(DnsSnapshot.checked_at.desc(), DnsSnapshot.id.desc()).limit(1))
     snap = DnsSnapshot(domain_id=domain.id, checked_at=now, records=records, problems=problems, error=error)
     db.add(snap)
+    dkim_learn.record_keys(db, domain, records, now)
     changes = []
     if prev is not None and prev.records is not None:
         for key in sorted(set(prev.records) | set(records)):
@@ -124,10 +141,11 @@ def run_all(db: Session, s: Settings, lookup, now: datetime | None = None, only_
     domains = list(db.scalars(q))
     if not domains:
         return 0, 0
-    sels = {d.id: _selectors(db, d) for d in domains}
+    sels = {d.id: _selectors(db, d, now) for d in domains}
     with ThreadPoolExecutor(max_workers=8) as pool:
         scoped = {d.id: for_domain(s, d) for d in domains}
-        results = list(pool.map(lambda d: collect(scoped[d.id], d.name, sels[d.id], lookup), domains))
+        results = list(pool.map(lambda d: collect(scoped[d.id], d.name, sels[d.id][0], lookup,
+                                                  watched=sels[d.id][1], probes=sels[d.id][2]), domains))
     n_changes = 0
     for d, res in zip(domains, results):
         _, changes = check_domain(db, s, d, lookup, now, collected=res)

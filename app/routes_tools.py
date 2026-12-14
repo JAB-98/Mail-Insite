@@ -9,8 +9,8 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import integrations, mail_records
-from .models import Domain, Record, Report
+from . import dkim_learn, integrations, mail_records
+from .models import Domain
 from .templating import get_db, render
 
 router = APIRouter()
@@ -21,18 +21,17 @@ def _lookup(name, rtype):
 
 
 def seen_selectors(db: Session, domain: str) -> list[str]:
-    """DKIM selectors that appear in this domain's DMARC reports."""
+    """DKIM selectors known for this domain (from its DMARC reports or found in DNS), most recent first."""
     dom = db.scalar(select(Domain).where(Domain.name == domain))
     if dom is None:
         return []
-    q = (select(Record.dkim_results).join(Report).where(Report.domain_id == dom.id)
-         .order_by(Report.date_begin.desc()).limit(2000))
-    out = []
-    for results in db.scalars(q):
-        for r in results or []:
-            if isinstance(r, dict) and r.get("selector") and str(r.get("domain", "")).lower() == domain:
-                out.append(str(r["selector"]).lower())
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(k.selector for k in dkim_learn.for_domain(db, dom) if k.signing_domain == domain))
+
+
+def probe_selectors(db: Session, domain: str) -> list[str]:
+    """Selectors to try when checking a domain: its own known ones, then those learned on other domains."""
+    dom = db.scalar(select(Domain).where(Domain.name == domain))
+    return list(dict.fromkeys([*seen_selectors(db, domain), *dkim_learn.learned_elsewhere(db, dom)]))
 
 
 @router.get("/tools/spf/check", response_class=HTMLResponse)
@@ -47,7 +46,7 @@ def dkim_page(request: Request, domain: str = "", selectors: str = "", db: Sessi
     if domain.strip():
         sels = [x for x in re.split(r"[\s,;]+", selectors) if x]
         d = mail_records.dr.normalise_domain(domain)
-        result = mail_records.check_dkim(d, sels, _lookup, seen=seen_selectors(db, d))
+        result = mail_records.check_dkim(d, sels, _lookup, seen=probe_selectors(db, d))
     return render(request, "mail_check.html", kind="dkim", domain=domain, selectors=selectors, result=result)
 
 
@@ -87,7 +86,7 @@ def api_spf(domain: str):
 def api_dkim(domain: str, selectors: str = "", db: Session = Depends(get_db)):
     sels = [x for x in re.split(r"[\s,;]+", selectors) if x]
     d = mail_records.dr.normalise_domain(domain)
-    return _json(mail_records.check_dkim(d, sels, _lookup, seen=seen_selectors(db, d)))
+    return _json(mail_records.check_dkim(d, sels, _lookup, seen=probe_selectors(db, d)))
 
 
 @router.get("/api/check-bimi/{domain}")

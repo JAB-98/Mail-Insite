@@ -415,3 +415,32 @@ class HygieneDay(Base):
     domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
     day: Mapped[date] = mapped_column(Date, index=True)
     checks: Mapped[dict] = mapped_column(JSON)
+
+
+class DkimSelector(Base):
+    """A DKIM selector known for a domain: learned from the DKIM results in its DMARC reports,
+    or found in DNS by probing selectors learned on other domains."""
+
+    __tablename__ = "dkim_selectors"
+    __table_args__ = (UniqueConstraint("domain_id", "signing_domain", "selector", name="uq_dkim_selector"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id", ondelete="CASCADE"), index=True)
+    signing_domain: Mapped[str] = mapped_column(String(253))  # d= (the domain or one of its subdomains)
+    selector: Mapped[str] = mapped_column(String(63), index=True)
+    source: Mapped[str] = mapped_column(String(10), default="reports")  # "reports" or "dns"
+    first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    messages: Mapped[int] = mapped_column(BigInteger, default=0)
+    passed: Mapped[int] = mapped_column(BigInteger, default=0)
+    # from the last DNS check: "ok" (key published), "revoked" (empty p=), "missing", or None (not checked)
+    key_status: Mapped[str | None] = mapped_column(String(10))
+    key_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def key_name(self) -> str:
+        return f"{self.selector}._domainkey.{self.signing_domain}"
+
+    @property
+    def pass_pct(self) -> float | None:
+        return 100.0 * self.passed / self.messages if self.messages else None
