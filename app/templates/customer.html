@@ -10,6 +10,7 @@
 <nav class="tabs" aria-label="Customer sections">
   <a href="/customers/{{ customer.id }}" class="on">Statistics</a>
   <a href="/customers/{{ customer.id }}/dns">Domains and DNS setup</a>
+  {% if s.cipp_url and s.cipp_client_secret and me and me.has_role('editor') %}<a href="/integrations/cipp/customers/{{ customer.id }}">Mail aliases</a>{% endif %}
 </nav>
 {% if flash %}<div class="alert" role="status">{{ flash }}</div>{% endif %}
 {% if s.dmarc_enabled %}

@@ -98,6 +98,10 @@ For anyone with Reid for a name it costs $7 per company
 * **Cloudflare DNS**: when a domain's name servers are on Cloudflare, publish
   the missing or outdated records (customer and mail server) in one click after
   a preview. Existing DMARC policies and report destinations are kept.
+* **CIPP (Microsoft 365)**: link a customer to its tenant in CIPP, then add
+  aliases such as postmaster@ or dmarc@ to its shared mailboxes, distribution
+  lists and Microsoft 365 groups through CIPP's delegated (GDAP) access. Set up
+  a CIPP-API client in CIPP and enter it under Settings, Integrations.
 * **Cloudflare Tunnel**: paste a tunnel token in the setup wizard or Settings
   and the app runs the connector itself (cloudflared is bundled), so the web app
   is published without opening a web port. Let's Encrypt can validate through Cloudflare DNS.

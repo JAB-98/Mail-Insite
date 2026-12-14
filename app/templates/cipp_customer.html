@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Mail aliases for {{ customer.name }} · {{ s.app_name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><div class="sub"><a href="/customers">Customers</a> · <a href="/customers/{{ customer.id }}">{{ customer.name }}</a></div>
+    <h1>Mail aliases</h1>
+    <div class="sub">Add addresses such as postmaster@ or dmarc@ to {{ customer.name }}'s shared mailboxes and distribution groups in Microsoft 365, through CIPP.</div></div>
+</div>
+<nav class="tabs" aria-label="Customer sections">
+  <a href="/customers/{{ customer.id }}">Statistics</a>
+  <a href="/customers/{{ customer.id }}/dns">Domains and DNS setup</a>
+  <a href="/integrations/cipp/customers/{{ customer.id }}" class="on">Mail aliases</a>
+</nav>
+{% if msg %}<div class="alert" role="status">{{ msg }}</div>{% endif %}
+{% if error %}<div class="alert bad" role="alert">{{ error }} {% if me and me.has_role('admin') %}<a href="/settings?tab=integrations#cipp">CIPP settings</a>{% endif %}</div>{% endif %}
+
+{% if s.cipp_url and s.cipp_client_secret %}
+{% if not customer.cipp_tenant or relink %}
+<div class="card stack">
+  <h2>Microsoft 365 tenant</h2>
+  {% if not can_link %}
+  <p class="muted" style="margin:0">This customer isn't linked to a tenant in CIPP yet. Ask someone with access to every customer to link it.</p>
+  {% elif tenants %}
+  <form method="post" action="/integrations/cipp/customers/{{ customer.id }}/link" class="stack">
+    <label>Tenant in CIPP <small>{% if suggested %}Suggested from this customer's {{ 'domains' if suggested.domain in domains or suggested.initial_domain in domains else 'name' }}.{% else %}No tenant matched this customer's domains or name; pick one.{% endif %}</small>
+      <select name="tenant" required>
+        {% if not suggested %}<option value="">Choose a tenant</option>{% endif %}
+        {% for t in tenants %}<option value="{{ t.domain }}" {{ 'selected' if (suggested and t.domain == suggested.domain) or (not suggested and t.domain == customer.cipp_tenant) }}>{{ t.name }} ({{ t.domain }})</option>{% endfor %}
+      </select></label>
+    <div><button class="primary">Link tenant</button>{% if relink %} <a href="/integrations/cipp/customers/{{ customer.id }}">Cancel</a>{% endif %}</div>
+  </form>
+  {% elif not error %}
+  <p class="muted" style="margin:0">CIPP returned no tenants for this API client.</p>
+  {% endif %}
+</div>
+{% else %}
+<div class="card" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+  <span>Linked to <strong>{{ customer.cipp_tenant_name or customer.cipp_tenant }}</strong> <span class="muted">({{ customer.cipp_tenant }})</span></span>
+  {% if can_link %}<span>· <a href="?relink=1">Change</a> ·</span>
+  <form method="post" action="/integrations/cipp/customers/{{ customer.id }}/link" style="display:inline;margin:0"><input type="hidden" name="tenant" value=""><button type="submit" class="link danger">Unlink</button></form>{% endif %}
+</div>
+{% if targets %}
+<div class="grid2">
+  <form class="card stack" method="post" action="/integrations/cipp/customers/{{ customer.id }}/aliases">
+    <h2>Add an alias</h2>
+    <label>Add to
+      <select name="target" required>
+        <option value="">Choose a shared mailbox or group</option>
+        {% for kind, label in [('mailbox', 'Shared mailboxes'), ('group', 'Distribution and Microsoft 365 groups')] %}
+        {% set rows = targets|selectattr('kind', 'equalto', kind)|list %}
+        {% if rows %}<optgroup label="{{ label }}">{% for t in rows %}<option value="{{ t.key }}" {{ 'selected' if t.key == picked }}>{{ t.name }} · {{ t.address }}{% if kind == 'group' %} ({{ t.group_type }}){% endif %}</option>{% endfor %}</optgroup>{% endif %}
+        {% endfor %}
+      </select></label>
+    <label>Alias addresses <small>One or more, separated by commas or lines. Each must be on one of {{ customer.name }}'s domains here{% if domains %} ({{ domains[:6]|join(', ') }}{{ ', …' if domains|length > 6 }}){% endif %}, and the domain must be an accepted domain in the tenant.</small>
+      <textarea name="aliases" id="alias-input" rows="3" required placeholder="postmaster@{{ domains[0] if domains else 'example.com' }}"></textarea></label>
+    {% if suggestions %}<p class="muted" style="margin:0;font-size:13px">Common addresses: {% for a in suggestions %}<button type="button" class="pill alias-suggest" data-alias="{{ a }}" style="border:0;cursor:pointer;margin:2px">{{ a }}</button>{% endfor %}</p>{% endif %}
+    <div><button class="primary">Add alias</button></div>
+  </form>
+  <div class="card">
+    <h2>Shared mailboxes and groups</h2>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Name</th><th>Addresses</th></tr></thead>
+      <tbody>
+      {% for t in targets %}<tr><td>{{ t.name }}<br><small class="muted">{{ t.label }}</small></td><td style="overflow-wrap:anywhere">{{ t.address }}{% for a in t.aliases %}<br><span class="muted">{{ a }}</span>{% endfor %}</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    <p class="muted" style="margin-bottom:0;font-size:13px">Group aliases aren't listed by CIPP's group list, so only each group's main address shows.</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll(".alias-suggest").forEach(b => b.addEventListener("click", () => {
+  const box = document.getElementById("alias-input"), have = box.value.split(/[\s,;]+/).filter(Boolean);
+  if (!have.includes(b.dataset.alias)) box.value = [...have, b.dataset.alias].join("\n");
+  box.focus();
+}));
+</script>
+{% elif not error %}
+<div class="card"><div class="empty">No shared mailboxes or mail-enabled groups in this tenant.</div></div>
+{% endif %}
+{% endif %}
+{% else %}
+<div class="card"><div class="empty">Set up CIPP under <a href="/settings?tab=integrations#cipp">Settings, Integrations</a> first.</div></div>
+{% endif %}
+{% endblock %}
