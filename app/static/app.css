@@ -140,7 +140,8 @@ form.gen input, form.gen select { display: block; width: 100%; margin-top: 4px; 
 form.gen details { margin-top: 4px; }
 form.gen details summary { margin-bottom: 12px; }
 table.kv th { width: 1%; }
-button.copy { font-size: 12px; padding: 2px 8px; }
+button.copy { font-size: 12px; padding: 2px 8px; user-select: none; -webkit-user-select: none; }
+.copy-src { user-select: all; -webkit-user-select: all; }
 #hint-list { margin: 0; padding-left: 18px; }
 #hint-list li { margin-bottom: 6px; }
 .grid2 > * { min-width: 0; }

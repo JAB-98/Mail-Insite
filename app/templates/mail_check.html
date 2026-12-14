@@ -63,7 +63,7 @@
 <div class="card">
   <h2>Flattened record</h2>
   <p class="muted" style="margin-top:0">Every address the record allows today, written out with no lookups. Flattening fixes a lookup count over 10, but the addresses go stale when providers change them, so re-check regularly. Usually it's better to remove unused includes first.</p>
-  {% for r in result.flat_records() %}<div class="rec-value"><span>{{ r }}</span> <button type="button" class="copy" data-copy-text="{{ r }}">Copy</button></div>{% endfor %}
+  {% for r in result.flat_records() %}<div class="rec-value"><span class="copy-src">{{ r }}</span> <button type="button" class="copy" data-copy-text="{{ r }}">Copy</button></div>{% endfor %}
   {% if result.flat_records()|length > 1 %}<p class="muted">Too long for one record: publish the first part at the domain and the others at sub-names (for example <code>_spf1.{{ result.domain }}</code>), linked with <code>include:</code>.</p>{% endif %}
 </div>
 {% endif %}
@@ -109,7 +109,7 @@
   <label>Mark certificate URL <small>Optional: the https:// link to your VMC or CMC (.pem)</small><input type="url" name="vmc" value="{{ vmc }}" placeholder="https://example.com/bimi/vmc.pem"></label>
   <button>Build</button>
   {% if built %}<div class="sub" style="margin-top:12px">TXT at <code>{{ selector or 'default' }}._bimi.{{ domain or 'your-domain' }}</code></div>
-  <div class="rec-value"><span>{{ built }}</span> <button type="button" class="copy" data-copy-text="{{ built }}">Copy</button></div>{% endif %}
+  <div class="rec-value"><span class="copy-src">{{ built }}</span> <button type="button" class="copy" data-copy-text="{{ built }}">Copy</button></div>{% endif %}
 </form>
 {% endif %}
 {% if kind == 'mtasts' and built_policy %}
